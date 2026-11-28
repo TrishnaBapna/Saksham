@@ -326,6 +326,31 @@ export class FirebaseAILogicService {
   }
 
   /**
+   * Validates and sanitizes cloud AI text before it reaches the UI:
+   * - Rejects empty/malformed/script-injected responses
+   * - Blocks unsafe clinical diagnosis or dosage prescriptions
+   * - Keeps responses concise (<= 450 chars) for dementia-friendly readability
+   */
+  public static validateAndSanitizeCloudResponse(rawText: string): { ok: boolean; text: string; reason?: string } {
+    const cleaned = (rawText || '').replace(/<[^>]*>/g, '').trim();
+    if (!cleaned) {
+      return { ok: false, text: '', reason: 'Empty or HTML-only AI response.' };
+    }
+    if (/javascript:|onerror=|onload=|<script/i.test(rawText || '')) {
+      return { ok: false, text: '', reason: 'Unsafe script content in AI response.' };
+    }
+    if (/\b(i diagnose you|you have alzheimer|you have dementia|take \d+\s?mg|increase your dose|stop taking your medication)\b/i.test(cleaned)) {
+      return {
+        ok: false,
+        text: '',
+        reason: 'Unsafe clinical diagnosis or medication instruction blocked.',
+      };
+    }
+    const bounded = cleaned.length > 450 ? `${cleaned.slice(0, 447).trimEnd()}...` : cleaned;
+    return { ok: true, text: bounded };
+  }
+
+  /**
    * Sends a de-identified query to Gemini via Firebase AI Logic.
    */
   public static async generateChatResponse(
@@ -376,6 +401,7 @@ export class FirebaseAILogicService {
         systemInstruction: this.buildSystemInstruction(targetLanguage, scopedContext),
         generationConfig: {
           temperature: 0.1,
+          maxOutputTokens: 220,
         },
       });
 
@@ -391,15 +417,16 @@ export class FirebaseAILogicService {
           setTimeout(() => reject(new Error('AI request timed out after 8000ms')), CLOUD_AI_TIMEOUT_MS)
         ),
       ]);
-      const responseText = result?.response?.text?.()?.trim() || '';
+      const rawResponseText = result?.response?.text?.()?.trim() || '';
+      const validated = this.validateAndSanitizeCloudResponse(rawResponseText);
 
-      if (!responseText) {
+      if (!validated.ok) {
         return {
           ok: false,
           modelUsed: status.modelName,
           latencyMs: Date.now() - startTime,
           blockedReason: 'NETWORK_ERROR',
-          errorMessage: 'Firebase AI Logic returned an empty response.',
+          errorMessage: validated.reason || 'Firebase AI Logic returned an invalid response.',
         };
       }
 
@@ -409,7 +436,7 @@ export class FirebaseAILogicService {
 
       return {
         ok: true,
-        speech: responseText,
+        speech: validated.text,
         modelUsed: `${status.modelName} (Firebase AI Logic)`,
         latencyMs: Date.now() - startTime,
       };
