@@ -12,6 +12,51 @@ interface RoleSelectorProps {
 export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
   const { t, language } = useLanguage();
   const ui = getAuthUi(language);
+  const assistedUi = (
+    {
+      hi: {
+        badge: 'डिफ़ॉल्ट • अनुशंसित',
+        heading: 'क्या आप अपनी दैनिक देखभाल और गतिविधियों के लिए आए हैं?',
+        sub: 'रोगी साइन-इन के लिए बटन दबाएँ, या नीचे दूसरी भूमिका चुनें।',
+        cta: 'रोगी के रूप में आगे बढ़ें',
+      },
+      mr: {
+        badge: 'डीफॉल्ट • शिफारस केलेले',
+        heading: 'तुम्ही तुमच्या दैनंदिन काळजी आणि उपक्रमांसाठी आला आहात का?',
+        sub: 'रुग्ण साइन-इनसाठी बटण दाबा किंवा खाली दुसरी भूमिका निवडा.',
+        cta: 'रुग्ण म्हणून पुढे जा',
+      },
+      bn: {
+        badge: 'ডিফল্ট • প্রস্তাবিত',
+        heading: 'আপনি কি আপনার দৈনন্দিন যত্ন ও কার্যক্রমের জন্য এসেছেন?',
+        sub: 'রোগী সাইন-ইন করতে বোতামে ট্যাপ করুন, অথবা নিচে অন্য ভূমিকা বেছে নিন।',
+        cta: 'রোগী হিসেবে এগিয়ে যান',
+      },
+      ta: {
+        badge: 'இயல்புநிலை • பரிந்துரைக்கப்பட்டது',
+        heading: 'உங்கள் தினசரி பராமரிப்பு மற்றும் செயல்பாடுகளுக்காக வந்துள்ளீர்களா?',
+        sub: 'நோயாளி உள்நுழைவுக்கு பொத்தானைத் தட்டவும் அல்லது கீழே வேறு பங்கைத் தேர்ந்தெடுக்கவும்.',
+        cta: 'நோயாளியாகத் தொடரவும்',
+      },
+      te: {
+        badge: 'డిఫాల్ట్ • సిఫార్సు చేయబడింది',
+        heading: 'మీరు మీ రోజువారీ సంరక్షణ & కార్యకలాపాల కోసం వచ్చారా?',
+        sub: 'పేషెంట్ సైన్-ఇన్ కోసం బటన్ నొక్కండి లేదా క్రింద మరొక పాత్రను ఎంచుకోండి.',
+        cta: 'పేషెంట్‌గా కొనసాగండి',
+      },
+      kn: {
+        badge: 'ಡೀಫಾಲ್ಟ್ • ಶಿಫಾರಸು ಮಾಡಲಾಗಿದೆ',
+        heading: 'ನೀವು ನಿಮ್ಮ ದೈನಂದಿನ ಆರೈಕೆ ಮತ್ತು ಚಟುವಟಿಕೆಗಳಿಗಾಗಿ ಬಂದಿದ್ದೀರಾ?',
+        sub: 'ರೋಗಿ ಸೈನ್-ಇನ್‌ಗಾಗಿ ಬಟನ್ ಒತ್ತಿರಿ ಅಥವಾ ಕೆಳಗೆ ಬೇರೆ ಪಾತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ.',
+        cta: 'ರೋಗಿಯಾಗಿ ಮುಂದುವರಿಯಿರಿ',
+      },
+    } as Record<string, { badge: string; heading: string; sub: string; cta: string }>
+  )[language] || {
+    badge: 'Default • Recommended',
+    heading: 'Are you here for your daily care & activities?',
+    sub: 'Tap the button to enter Patient Sign-In, or choose another role below.',
+    cta: 'Continue as Patient',
+  };
   const roles = [
     {
       id: 'patient' as UserRole,
@@ -20,7 +65,7 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
       description: ui.patientDesc,
       icon: User,
       badge: ui.patientBadge,
-      colorClass: 'border-purple-200 hover:border-purple-500 bg-gradient-to-br from-white via-purple-50/40 to-pink-50/30',
+      colorClass: 'border-purple-200 hover:border-purple-500 bg-gradient-to-br from-white via-purple-50/40 to-pink-50/30 dark:from-slate-900 dark:via-slate-900 dark:to-purple-950/40',
       iconBg: 'bg-purple-100 text-purple-700',
       badgeClass: 'bg-purple-100 text-purple-800 border-purple-200',
       buttonBg: 'bg-purple-600 hover:bg-purple-700 text-white',
@@ -32,7 +77,7 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
       description: ui.caregiverDesc,
       icon: HeartHandshake,
       badge: ui.caregiverBadge,
-      colorClass: 'border-teal-200 hover:border-teal-500 bg-gradient-to-br from-white via-teal-50/40 to-sky-50/30',
+      colorClass: 'border-teal-200 hover:border-teal-500 bg-gradient-to-br from-white via-teal-50/40 to-sky-50/30 dark:from-slate-900 dark:via-slate-900 dark:to-teal-950/40',
       iconBg: 'bg-teal-100 text-teal-700',
       badgeClass: 'bg-teal-100 text-teal-800 border-teal-200',
       buttonBg: 'bg-teal-600 hover:bg-teal-700 text-white',
@@ -44,7 +89,7 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
       description: ui.doctorDesc,
       icon: Stethoscope,
       badge: ui.doctorBadge,
-      colorClass: 'border-blue-200 hover:border-blue-500 bg-gradient-to-br from-white via-blue-50/40 to-indigo-50/30',
+      colorClass: 'border-blue-200 hover:border-blue-500 bg-gradient-to-br from-white via-blue-50/40 to-indigo-50/30 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/40',
       iconBg: 'bg-blue-100 text-blue-700',
       badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
       buttonBg: 'bg-blue-600 hover:bg-blue-700 text-white',
@@ -56,7 +101,7 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
       description: ui.adminDesc,
       icon: ShieldCheck,
       badge: ui.adminBadge,
-      colorClass: 'border-slate-300 hover:border-slate-600 bg-gradient-to-br from-white via-slate-50 to-gray-100/50',
+      colorClass: 'border-slate-300 hover:border-slate-600 bg-gradient-to-br from-white via-slate-50 to-gray-100/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800',
       iconBg: 'bg-slate-200 text-slate-800',
       badgeClass: 'bg-slate-200 text-slate-800 border-slate-300',
       buttonBg: 'bg-slate-900 hover:bg-black text-white',
@@ -97,13 +142,13 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
           </div>
           <div>
             <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-900/60 px-2.5 py-0.5 rounded-full mb-1">
-              Default • Recommended
+              {assistedUi.badge}
             </span>
             <h2 className="text-lg md:text-xl font-extrabold text-saksham-darkText dark:text-slate-100">
-              Are you here for your daily care &amp; activities?
+              {assistedUi.heading}
             </h2>
             <p className="text-xs md:text-sm text-gray-600 dark:text-slate-300 mt-0.5">
-              Tap the button to enter Patient Sign-In, or choose another role below.
+              {assistedUi.sub}
             </p>
           </div>
         </div>
@@ -113,7 +158,7 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
           data-testid="assisted-default-patient-btn"
           className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-6 py-4 min-h-[56px] rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-base shadow-md transition cursor-pointer focus:outline-none focus:ring-4 focus:ring-purple-300"
         >
-          <span>Continue as Patient</span>
+          <span>{assistedUi.cta}</span>
           <ArrowRight className="w-5 h-5" aria-hidden="true" />
         </button>
       </div>

@@ -36,8 +36,8 @@ export const TopBar: React.FC = () => {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-purple-100 px-4 md:px-8 py-3 shadow-xs">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
+      <header className="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/95 backdrop-blur-md border-b border-purple-100 dark:border-slate-800 px-3 md:px-6 py-2.5 shadow-xs">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
           {/* Brand Logo & Name */}
           <div
             onClick={() => navigate(role === 'patient' ? '/patient' : `/${role}`)}
@@ -62,7 +62,7 @@ export const TopBar: React.FC = () => {
           </div>
 
           {/* Quick Controls: Role Selector, Accessibility, Language */}
-          <div className="flex items-center space-x-2 md:space-x-3">
+          <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
             {/* Language Selector */}
             <div className="flex items-center bg-white border border-gray-200 hover:border-purple-300 rounded-xl px-2.5 py-1 text-xs font-semibold text-gray-700 transition shadow-2xs">
               <button

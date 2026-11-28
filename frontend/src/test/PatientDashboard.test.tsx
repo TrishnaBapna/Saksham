@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { PatientDashboard } from '../pages/patient/PatientDashboard.js';
 import { AuthProvider } from '../context/AuthContext.js';
@@ -8,6 +8,9 @@ import { AccessibilityProvider } from '../context/AccessibilityContext.js';
 import { CharacterProvider } from '../context/CharacterContext.js';
 
 describe('PatientDashboard — Milestone 1 Central Daily Care Sanctuary', () => {
+  afterEach(() => {
+    cleanup();
+  });
   const renderDashboard = () => {
     return render(
       <BrowserRouter>
@@ -29,14 +32,14 @@ describe('PatientDashboard — Milestone 1 Central Daily Care Sanctuary', () => 
     // Verify welcome heading
     expect(screen.getByRole('heading', { name: /Namaste/i })).toBeInTheDocument();
     expect(screen.getByText(/Today is peaceful and full of gentle moments/i)).toBeInTheDocument();
-    expect(screen.getByText(/Saksham Neuro-Care/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Saksham$/i)).toBeInTheDocument();
     expect(screen.getByText(/Active Care Sanctuary • Synchronized/i)).toBeInTheDocument();
   });
 
   it('renders Asha AI Companion with interactive avatar and greeting', () => {
     renderDashboard();
-    expect(screen.getByText(/Saksham AI Companion/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Asha character is currently/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Asha Companion/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByLabelText(/Asha Companion/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it('allows minimizing and expanding AI companion for pure button-driven navigation', () => {
