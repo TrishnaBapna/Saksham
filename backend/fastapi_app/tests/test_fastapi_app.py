@@ -223,8 +223,16 @@ def test_jinja2_ssr_pages_generate_unique_per_response_csp_nonces():
     assert m1 and m2
     nonce1, nonce2 = m1.group(1), m2.group(1)
     assert nonce1 != nonce2
-    assert f'nonce="{nonce1}"' in r1.text
-    assert f'nonce="{nonce2}"' in r2.text
+    assert len(nonce1) >= 16
+    assert f'<style nonce="{nonce1}">' in r1.text
+    assert f'<script nonce="{nonce1}">' in r1.text
+    assert f'<style nonce="{nonce2}">' in r2.text
+    assert f'<script nonce="{nonce2}">' in r2.text
+    assert "unsafe-eval" not in csp1
+    assert "unsafe-inline" not in csp1
+    assert "object-src 'none'" in csp1
+    assert "frame-ancestors 'none'" in csp1
+    assert r1.headers["Strict-Transport-Security"] == "max-age=31536000; includeSubDomains"
     assert "Continue as Patient (Default)" in r1.text
 
     r_fallback = client.get("/ssr/fallback")

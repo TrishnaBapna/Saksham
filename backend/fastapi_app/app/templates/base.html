@@ -45,5 +45,8 @@
     <main class="card">
       {% block content %}{% endblock %}
     </main>
+    <script nonce="{{ csp_nonce }}">
+      document.documentElement.dataset.ssrReady = "true";
+    </script>
   </body>
 </html>
