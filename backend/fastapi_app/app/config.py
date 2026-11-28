@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     app_name: str = "Saksham NeuroCare Hybrid API"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,https://saksham-d3b71.web.app"
     google_application_credentials: str = ""
+    firebase_service_account_json: str = ""
     firebase_project_id: str = "saksham-d3b71"
 
     # Redis Session Settings (free-tier honest: disabled unless REDIS_URL is configured)

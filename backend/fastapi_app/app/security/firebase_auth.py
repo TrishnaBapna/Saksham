@@ -8,6 +8,7 @@ Security invariants:
 - Verify caregiver/doctor access against `relationships` / `doctorAssignments` in Firestore.
 """
 
+import json
 import logging
 from typing import Any, Callable, Dict, Literal, Optional
 from fastapi import Depends, HTTPException, Request, status
@@ -44,6 +45,12 @@ def init_firebase_admin(settings: Settings) -> bool:
 
         if firebase_admin._apps:
             _firebase_app = firebase_admin.get_app()
+        elif settings.firebase_service_account_json:
+            sa_info = json.loads(settings.firebase_service_account_json)
+            cred = credentials.Certificate(sa_info)
+            _firebase_app = firebase_admin.initialize_app(
+                cred, {"projectId": settings.firebase_project_id}
+            )
         elif settings.google_application_credentials:
             cred = credentials.Certificate(settings.google_application_credentials)
             _firebase_app = firebase_admin.initialize_app(

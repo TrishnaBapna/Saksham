@@ -46,14 +46,22 @@ class SessionStore:
         try:
             import redis
 
-            use_tls = self.settings.redis_tls or self.settings.redis_url.startswith("rediss://")
-            client = redis.Redis.from_url(
-                self.settings.redis_url,
-                decode_responses=True,
-                socket_timeout=2.0,
-                socket_connect_timeout=2.0,
-                ssl=use_tls,
+            raw_url = self.settings.redis_url.strip()
+            use_tls = self.settings.redis_tls or raw_url.startswith("rediss://")
+            effective_url = (
+                f"rediss://{raw_url[8:]}"
+                if use_tls and raw_url.startswith("redis://")
+                else raw_url
             )
+            kwargs: Dict[str, Any] = {
+                "decode_responses": True,
+                "socket_timeout": 2.0,
+                "socket_connect_timeout": 2.0,
+            }
+            if use_tls:
+                kwargs["ssl_cert_reqs"] = "required"
+
+            client = redis.Redis.from_url(effective_url, **kwargs)
             client.ping()
             self._redis_client = client
             self._redis_available = True

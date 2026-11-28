@@ -39,8 +39,9 @@ def test_redis_tls_configuration_and_crud_lifecycle():
     with patch("redis.Redis.from_url", return_value=fake_redis) as from_url_mock:
         assert store.backend_mode == "redis"
         from_url_mock.assert_called_once()
-        _, kwargs = from_url_mock.call_args
-        assert kwargs["ssl"] is True
+        args, kwargs = from_url_mock.call_args
+        assert args[0].startswith("rediss://")
+        assert kwargs["ssl_cert_reqs"] == "required"
 
         sid, payload = store.create_session("patient-1", "patient", ttl_seconds=120)
         assert len(sid) >= 32
