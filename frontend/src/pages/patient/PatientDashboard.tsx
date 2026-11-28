@@ -52,6 +52,101 @@ export const PatientDashboard: React.FC = () => {
   const safetyUi = getGpsSafetyUi(language);
   const { isAshaOnly } = usePatientExperienceSafe();
 
+  const quickActionsUi = (
+    {
+      hi: {
+        heading: 'आप क्या करना चाहेंगे?',
+        startRoutine: 'दिनचर्या शुरू करें',
+        startRoutineSub: 'कदम-दर-कदम दैनिक मार्गदर्शिका',
+        playGame: 'खेल खेलें',
+        playGameSub: 'शांत स्मृति गतिविधियाँ',
+        talkAsha: 'आशा से बात करें',
+        talkAshaSub: 'कभी भी प्रश्न पूछें',
+        viewReminders: 'रिमाइंडर देखें',
+        viewRemindersSub: 'आज की सौम्य सूचनाएँ',
+        family: 'परिवार और प्रियजन',
+        familySub: 'फ़ोटो, नाम और आवाज़ की यादें देखें',
+      },
+      mr: {
+        heading: 'तुम्हाला काय करायला आवडेल?',
+        startRoutine: 'दिनचर्या सुरू करा',
+        startRoutineSub: 'टप्प्याटप्प्याने दैनंदिन मार्गदर्शन',
+        playGame: 'खेळ खेळा',
+        playGameSub: 'शांत स्मृती उपक्रम',
+        talkAsha: 'आशाशी बोला',
+        talkAshaSub: 'कधीही प्रश्न विचारा',
+        viewReminders: 'स्मरणपत्रे पहा',
+        viewRemindersSub: 'आजच्या सौम्य सूचना',
+        family: 'कुटुंब आणि प्रियजन',
+        familySub: 'फोटो, नावे आणि आवाजातील आठवणी पहा',
+      },
+      bn: {
+        heading: 'আপনি কী করতে চান?',
+        startRoutine: 'রুটিন শুরু করুন',
+        startRoutineSub: 'ধাপে ধাপে দৈনন্দিন নির্দেশনা',
+        playGame: 'খেলা খেলুন',
+        playGameSub: 'শান্ত স্মৃতি অনুশীলন',
+        talkAsha: 'আশার সাথে কথা বলুন',
+        talkAshaSub: 'যেকোনো সময় প্রশ্ন করুন',
+        viewReminders: 'রিমাইন্ডার দেখুন',
+        viewRemindersSub: 'আজকের মৃদু বার্তা',
+        family: 'পরিবার ও প্রিয়জন',
+        familySub: 'ছবি, নাম ও কণ্ঠের স্মৃতি দেখুন',
+      },
+      ta: {
+        heading: 'நீங்கள் என்ன செய்ய விரும்புகிறீர்கள்?',
+        startRoutine: 'தினசரி செயலைத் தொடங்கு',
+        startRoutineSub: 'படிப்படியான தினசரி வழிகாட்டி',
+        playGame: 'விளையாடு',
+        playGameSub: 'அமைதியான நினைவாற்றல் பயிற்சி',
+        talkAsha: 'ஆஷாவுடன் பேசு',
+        talkAshaSub: 'எப்போது வேண்டுமானாலும் கேளுங்கள்',
+        viewReminders: 'நினைவூட்டல்களைப் பார்',
+        viewRemindersSub: 'இன்றைய மென்மையான அறிவிப்புகள்',
+        family: 'குடும்பம் மற்றும் அன்பானவர்கள்',
+        familySub: 'புகைப்படங்கள், பெயர்கள் & குரல் நினைவுகள்',
+      },
+      te: {
+        heading: 'మీరు ఏమి చేయాలనుకుంటున్నారు?',
+        startRoutine: 'దినచర్య ప్రారంభించండి',
+        startRoutineSub: 'దశలవారీ రోజువారీ మార్గదర్శి',
+        playGame: 'ఆట ఆడండి',
+        playGameSub: 'ప్రశాంతమైన జ్ఞాపకశక్తి ఆటలు',
+        talkAsha: 'ఆషాతో మాట్లాడండి',
+        talkAshaSub: 'ఎప్పుడైనా ప్రశ్న అడగండి',
+        viewReminders: 'రిమైండర్లు చూడండి',
+        viewRemindersSub: 'నేటి సున్నితమైన సూచనలు',
+        family: 'కుటుంబం & ప్రియమైనవారు',
+        familySub: 'ఫోటోలు, పేర్లు & వాయిస్ జ్ఞాపకాలు చూడండి',
+      },
+      kn: {
+        heading: 'ನೀವು ಏನು ಮಾಡಲು ಬಯಸುತ್ತೀರಿ?',
+        startRoutine: 'ದಿನಚರಿ ಪ್ರಾರಂಭಿಸಿ',
+        startRoutineSub: 'ಹಂತ-ಹಂತದ ದೈನಂದಿನ ಮಾರ್ಗದರ್ಶಿ',
+        playGame: 'ಆಟ ಆಡಿ',
+        playGameSub: 'ಶಾಂತ ಸ್ಮರಣಶಕ್ತಿ ಚಟುವಟಿಕೆಗಳು',
+        talkAsha: 'ಆಶಾ ಜೊತೆ ಮಾತನಾಡಿ',
+        talkAshaSub: 'ಯಾವಾಗ ಬೇಕಾದರೂ ಪ್ರಶ್ನೆ ಕೇಳಿ',
+        viewReminders: 'ರಿಮೈಂಡರ್‌ಗಳನ್ನು ನೋಡಿ',
+        viewRemindersSub: 'ಇಂದಿನ ಮೃದು ಸೂಚನೆಗಳು',
+        family: 'ಕುಟುಂಬ ಮತ್ತು ಪ್ರೀತಿಪಾತ್ರರು',
+        familySub: 'ಫೋಟೋಗಳು, ಹೆಸರುಗಳು ಮತ್ತು ಧ್ವನಿ ನೆನಪುಗಳು',
+      },
+    } as Record<string, any>
+  )[language] || {
+    heading: 'What would you like to do?',
+    startRoutine: 'Start Routine',
+    startRoutineSub: 'Step-by-step daily guide',
+    playGame: 'Play a Game',
+    playGameSub: 'Calm memory activities',
+    talkAsha: 'Talk to Asha',
+    talkAshaSub: 'Ask a question anytime',
+    viewReminders: 'View Reminders',
+    viewRemindersSub: "Today's gentle alerts",
+    family: 'Family & Loved Ones',
+    familySub: 'See photos, names & voice memories',
+  };
+
   const patientId = getEffectivePatientId(currentUser);
   const patientName = currentUser?.displayName || 'Sunita';
 
@@ -281,7 +376,7 @@ export const PatientDashboard: React.FC = () => {
       {/* 1.5 Dementia-Friendly Quick Action Hub (Large, Predictable Primary Actions) */}
       <section aria-label="Quick Actions" className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-purple-200 dark:border-purple-800 shadow-soft-purple space-y-3">
         <h2 className="text-base sm:text-lg font-extrabold text-saksham-darkText dark:text-slate-100 px-1">
-          What would you like to do?
+          {quickActionsUi.heading}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <button
@@ -300,8 +395,8 @@ export const PatientDashboard: React.FC = () => {
           >
             <PlayCircle className="w-8 h-8 shrink-0" aria-hidden="true" />
             <div>
-              <span className="block leading-tight">Start Routine</span>
-              <span className="block text-xs font-medium text-purple-100 mt-0.5">Step-by-step daily guide</span>
+              <span className="block leading-tight">{quickActionsUi.startRoutine}</span>
+              <span className="block text-xs font-medium text-purple-100 mt-0.5">{quickActionsUi.startRoutineSub}</span>
             </div>
           </button>
 
@@ -313,8 +408,8 @@ export const PatientDashboard: React.FC = () => {
           >
             <Gamepad2 className="w-8 h-8 text-indigo-600 dark:text-indigo-300 shrink-0" aria-hidden="true" />
             <div>
-              <span className="block leading-tight">Play a Game</span>
-              <span className="block text-xs font-medium text-indigo-700 dark:text-indigo-300 mt-0.5">Calm memory activities</span>
+              <span className="block leading-tight">{quickActionsUi.playGame}</span>
+              <span className="block text-xs font-medium text-indigo-700 dark:text-indigo-300 mt-0.5">{quickActionsUi.playGameSub}</span>
             </div>
           </button>
 
@@ -329,8 +424,8 @@ export const PatientDashboard: React.FC = () => {
           >
             <MessageCircle className="w-8 h-8 text-purple-600 dark:text-purple-300 shrink-0" aria-hidden="true" />
             <div>
-              <span className="block leading-tight">Talk to Asha</span>
-              <span className="block text-xs font-medium text-purple-700 dark:text-purple-300 mt-0.5">Ask a question anytime</span>
+              <span className="block leading-tight">{quickActionsUi.talkAsha}</span>
+              <span className="block text-xs font-medium text-purple-700 dark:text-purple-300 mt-0.5">{quickActionsUi.talkAshaSub}</span>
             </div>
           </button>
 
@@ -342,8 +437,8 @@ export const PatientDashboard: React.FC = () => {
           >
             <Bell className="w-8 h-8 text-amber-600 dark:text-amber-300 shrink-0" aria-hidden="true" />
             <div>
-              <span className="block leading-tight">View Reminders</span>
-              <span className="block text-xs font-medium text-amber-800 dark:text-amber-300 mt-0.5">Today&apos;s gentle alerts</span>
+              <span className="block leading-tight">{quickActionsUi.viewReminders}</span>
+              <span className="block text-xs font-medium text-amber-800 dark:text-amber-300 mt-0.5">{quickActionsUi.viewRemindersSub}</span>
             </div>
           </button>
 
@@ -355,8 +450,8 @@ export const PatientDashboard: React.FC = () => {
           >
             <Users className="w-8 h-8 text-emerald-600 dark:text-emerald-300 shrink-0" aria-hidden="true" />
             <div>
-              <span className="block leading-tight">Family &amp; Loved Ones</span>
-              <span className="block text-xs font-medium text-emerald-800 dark:text-emerald-300 mt-0.5">See photos, names &amp; voice memories</span>
+              <span className="block leading-tight">{quickActionsUi.family}</span>
+              <span className="block text-xs font-medium text-emerald-800 dark:text-emerald-300 mt-0.5">{quickActionsUi.familySub}</span>
             </div>
           </button>
         </div>

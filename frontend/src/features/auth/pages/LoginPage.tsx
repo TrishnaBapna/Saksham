@@ -85,7 +85,7 @@ export const LoginPage: React.FC = () => {
   // 1. If no specific portal chosen yet, show Common Role Selector
   if (!activePortal) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-lavender-50 via-white to-purple-50/50 flex flex-col items-center justify-center py-6 relative">
+      <div className="min-h-screen bg-gradient-to-br from-lavender-50 via-white to-purple-50/50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex flex-col items-center justify-center py-6 relative">
         <div className="w-full max-w-5xl px-4 flex justify-end items-center gap-2 mb-2">
           {accessibility && (
             <button
@@ -107,7 +107,7 @@ export const LoginPage: React.FC = () => {
 
   // 2. Render chosen role-specific authentication interface
   return (
-    <div className="min-h-screen bg-gradient-to-br from-lavender-50 via-white to-purple-50/40 flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-lavender-50 via-white to-purple-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md flex justify-end mb-3">
         <LanguageSwitcherPill />
       </div>

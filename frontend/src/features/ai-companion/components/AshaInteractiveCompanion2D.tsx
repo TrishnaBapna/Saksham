@@ -695,13 +695,31 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           {/* Subtle Ambient Glow Aura */}
           <div className="absolute inset-0 bg-radial-gradient from-purple-300/20 via-transparent to-transparent pointer-events-none" />
 
-          {/* High-Resolution Companion Canvas (800x1600 internal raster buffer) */}
-          <canvas
-            ref={canvasRef}
-            width={800}
-            height={1600}
-            className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none transition-transform duration-300"
-          />
+          {/* High-Resolution Companion Canvas (800x1600 internal raster buffer) with safe fallback */}
+          {canvasUnavailable ? (
+            fallbackImageFailed ? (
+              <div className="flex flex-col items-center justify-center text-center p-4 space-y-2 pointer-events-none">
+                <div className="w-24 h-24 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-soft-purple">
+                  <Sparkles className="w-12 h-12" aria-hidden="true" />
+                </div>
+                <span className="text-sm font-bold text-purple-900 dark:text-purple-100">Asha Companion</span>
+              </div>
+            ) : (
+              <img
+                src="/asha-companion/expressions/02_happy.png"
+                alt="Asha Companion"
+                onError={() => setFallbackImageFailed(true)}
+                className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none"
+              />
+            )
+          ) : (
+            <canvas
+              ref={canvasRef}
+              width={800}
+              height={1600}
+              className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none transition-transform duration-300"
+            />
+          )}
 
           {/* Interactive Top Status Floating Badges */}
           <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
