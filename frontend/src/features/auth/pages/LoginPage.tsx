@@ -10,11 +10,14 @@ import { AdminLogin } from '../components/AdminLogin.js';
 import { AdminBootstrapGuide } from '../components/AdminBootstrapGuide.js';
 import { isLocalDemoEnvironment } from '../services/identityService.js';
 import { LanguageSwitcherPill } from '../../../components/layout/LanguageSwitcherPill.js';
+import { useOptionalAccessibility } from '../../../context/AccessibilityContext.js';
+import { Moon, Sun } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { signIn, sendPasswordReset, isLoading, error, clearError } = useAuth();
+  const accessibility = useOptionalAccessibility();
 
   const roleParam = searchParams.get('role') as UserRole | null;
   const [activePortal, setActivePortal] = useState<UserRole | null>(roleParam);
@@ -83,7 +86,18 @@ export const LoginPage: React.FC = () => {
   if (!activePortal) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-lavender-50 via-white to-purple-50/50 flex flex-col items-center justify-center py-6 relative">
-        <div className="w-full max-w-5xl px-4 flex justify-end mb-2">
+        <div className="w-full max-w-5xl px-4 flex justify-end items-center gap-2 mb-2">
+          {accessibility && (
+            <button
+              type="button"
+              onClick={() => accessibility.setDarkMode(!accessibility.darkMode)}
+              className="p-2 rounded-xl bg-white/95 dark:bg-slate-800 border border-purple-200 dark:border-slate-600 text-gray-700 dark:text-amber-300 shadow-xs cursor-pointer"
+              aria-label={accessibility.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={accessibility.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {accessibility.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          )}
           <LanguageSwitcherPill />
         </div>
         <RoleSelector onSelectRole={handleSelectRole} />

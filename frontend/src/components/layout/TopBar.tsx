@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
 import { useLanguage, SupportedLanguage, LANGUAGE_OPTIONS } from '../../context/LanguageContext.js';
 import { useAccessibility } from '../../context/AccessibilityContext.js';
-import { Sparkles, Shield, User, Globe, Eye, LogOut } from 'lucide-react';
+import { Sparkles, Shield, User, Globe, Eye, LogOut, Moon, Sun } from 'lucide-react';
 import { RoleSwitcherModal } from './RoleSwitcherModal.js';
 import { LanguageSelectionModal } from './LanguageSelectionModal.js';
 import { NotificationBell } from '../../features/notifications/components/NotificationBell.js';
@@ -12,7 +12,7 @@ export const TopBar: React.FC = () => {
   const navigate = useNavigate();
   const { currentUser, role, signOut } = useAuth();
   const { t, language, setLanguage, isLanguageModalOpen, setIsLanguageModalOpen } = useLanguage();
-  const { fontSize, setFontSize, highContrast, setHighContrast } = useAccessibility();
+  const { fontSize, setFontSize, highContrast, setHighContrast, darkMode, setDarkMode } = useAccessibility();
   const [showRoleModal, setShowRoleModal] = useState(false);
 
   const getRoleBadgeColor = () => {
@@ -98,6 +98,22 @@ export const TopBar: React.FC = () => {
             >
               <span className="font-bold">A</span>
               <span className="text-[10px] text-gray-500 uppercase">{fontSize === 'extra-large' ? 'XL' : fontSize === 'large' ? 'L' : 'M'}</span>
+            </button>
+
+            {/* Dark Mode Toggle (visible on all viewports) */}
+            <button
+              type="button"
+              onClick={() => setDarkMode(!darkMode)}
+              data-testid="dark-mode-toggle"
+              className={`flex items-center justify-center p-2 min-h-[38px] min-w-[38px] rounded-xl border transition cursor-pointer ${
+                darkMode
+                  ? 'bg-slate-800 text-amber-300 border-slate-600 hover:bg-slate-700'
+                  : 'bg-white text-gray-700 border-gray-200 hover:border-purple-300'
+              }`}
+              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
             {/* High Contrast Toggle (desktop/tablet; mobile accessible via Profile) */}

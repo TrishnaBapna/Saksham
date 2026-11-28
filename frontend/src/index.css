@@ -42,6 +42,50 @@
     color: #000000 !important;
   }
 
+  /* Global Dark Mode support across all 4 portals, games, dialogs, and inputs */
+  html.dark body {
+    background-color: #0f172a !important;
+    color: #f1f5f9 !important;
+  }
+  html.dark .bg-white,
+  html.dark .bg-white\/95,
+  html.dark .bg-white\/90 {
+    background-color: #1e293b !important;
+    color: #f1f5f9 !important;
+  }
+  html.dark .bg-lavender-50,
+  html.dark .bg-lavender-50\/50,
+  html.dark .bg-lavender-50\/60,
+  html.dark .bg-gray-50,
+  html.dark .bg-slate-50 {
+    background-color: #0f172a !important;
+  }
+  html.dark .text-saksham-darkText,
+  html.dark .text-gray-900,
+  html.dark .text-gray-800,
+  html.dark .text-purple-950,
+  html.dark .text-purple-900 {
+    color: #f8fafc !important;
+  }
+  html.dark .text-gray-700,
+  html.dark .text-gray-600,
+  html.dark .text-gray-500 {
+    color: #cbd5e1 !important;
+  }
+  html.dark .border-purple-100,
+  html.dark .border-purple-200,
+  html.dark .border-gray-200,
+  html.dark .border-gray-100 {
+    border-color: #334155 !important;
+  }
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    background-color: #0f172a !important;
+    color: #f8fafc !important;
+    border-color: #475569 !important;
+  }
+
   /* Comfortable line spacing */
   html.comfortable-spacing body {
     line-height: 1.85 !important;

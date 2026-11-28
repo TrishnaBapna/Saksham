@@ -25,6 +25,7 @@ import { GameCategoryFilter } from '../../features/games/components/GameCategory
 import { GameHeader } from '../../features/games/components/GameHeader.js';
 import { AshaGameCompanion } from '../../features/games/components/AshaGameCompanion.js';
 import { GameSessionFeedbackModal } from '../../features/games/components/GameSessionFeedbackModal.js';
+import { ErrorBoundary } from '../../components/common/ErrorBoundary.js';
 
 // Interactive game runners (Original 7 + Legacy 8)
 import { CardMatchingGame } from '../../features/games/components/runners/CardMatchingGame.js';
@@ -435,6 +436,7 @@ export const MindGames: React.FC = () => {
 
           {/* Interactive Game Runner Selection */}
           {!isPaused && (
+            <ErrorBoundary compact onReset={performExitGame}>
             <div key={activeSessionId || activeGame.id} className="pt-1">
               {/* Existing 7 Game Runners */}
               {activeGame.id === 'game-matching' && (
@@ -652,6 +654,7 @@ export const MindGames: React.FC = () => {
                 />
               )}
             </div>
+            </ErrorBoundary>
           )}
 
           {/* Gentle Completion Modal */}

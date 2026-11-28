@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
 import { useLanguage } from '../../context/LanguageContext.js';
 import { usePatientExperienceSafe } from '../../context/PatientExperienceContext.js';
@@ -36,9 +37,14 @@ import {
   Navigation,
   ShieldCheck,
   MapPin,
+  PlayCircle,
+  Gamepad2,
+  MessageCircle,
+  Users,
 } from 'lucide-react';
 
 export const PatientDashboard: React.FC = () => {
+  const navigate = useNavigate();
   const { currentUser } = useAuth();
   const { language, t, formatDate } = useLanguage();
   const dashUi = getLovedOneModalUi(language);
@@ -272,8 +278,92 @@ export const PatientDashboard: React.FC = () => {
         </p>
       </header>
 
+      {/* 1.5 Dementia-Friendly Quick Action Hub (Large, Predictable Primary Actions) */}
+      <section aria-label="Quick Actions" className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-purple-200 dark:border-purple-800 shadow-soft-purple space-y-3">
+        <h2 className="text-base sm:text-lg font-extrabold text-saksham-darkText dark:text-slate-100 px-1">
+          What would you like to do?
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const nextRoutine = routines.find((r) => !r.isCompleted) || routines[0];
+              if (nextRoutine) {
+                setActiveRoutineForRunner(nextRoutine);
+              } else {
+                const el = document.getElementById('daily-routines-workspace');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }
+            }}
+            data-testid="quick-action-start-routine"
+            className="flex items-center gap-3.5 p-4 min-h-[76px] rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-base text-left shadow-sm transition cursor-pointer focus:outline-none focus:ring-4 focus:ring-purple-300"
+          >
+            <PlayCircle className="w-8 h-8 shrink-0" aria-hidden="true" />
+            <div>
+              <span className="block leading-tight">Start Routine</span>
+              <span className="block text-xs font-medium text-purple-100 mt-0.5">Step-by-step daily guide</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/patient/mind-games')}
+            data-testid="quick-action-play-game"
+            className="flex items-center gap-3.5 p-4 min-h-[76px] rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 border-2 border-indigo-200 dark:border-indigo-700 text-indigo-950 dark:text-indigo-100 font-extrabold text-base text-left shadow-2xs transition cursor-pointer focus:outline-none focus:ring-4 focus:ring-indigo-300"
+          >
+            <Gamepad2 className="w-8 h-8 text-indigo-600 dark:text-indigo-300 shrink-0" aria-hidden="true" />
+            <div>
+              <span className="block leading-tight">Play a Game</span>
+              <span className="block text-xs font-medium text-indigo-700 dark:text-indigo-300 mt-0.5">Calm memory activities</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const el = document.getElementById('asha-sanctuary-section');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }}
+            data-testid="quick-action-talk-asha"
+            className="flex items-center gap-3.5 p-4 min-h-[76px] rounded-2xl bg-lavender-50 dark:bg-purple-950/50 hover:bg-lavender-100 dark:hover:bg-purple-900/60 border-2 border-purple-200 dark:border-purple-700 text-purple-950 dark:text-purple-100 font-extrabold text-base text-left shadow-2xs transition cursor-pointer focus:outline-none focus:ring-4 focus:ring-purple-300"
+          >
+            <MessageCircle className="w-8 h-8 text-purple-600 dark:text-purple-300 shrink-0" aria-hidden="true" />
+            <div>
+              <span className="block leading-tight">Talk to Asha</span>
+              <span className="block text-xs font-medium text-purple-700 dark:text-purple-300 mt-0.5">Ask a question anytime</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsReminderModalOpen(true)}
+            data-testid="quick-action-view-reminders"
+            className="flex items-center gap-3.5 p-4 min-h-[76px] rounded-2xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border-2 border-amber-200 dark:border-amber-700 text-amber-950 dark:text-amber-100 font-extrabold text-base text-left shadow-2xs transition cursor-pointer focus:outline-none focus:ring-4 focus:ring-amber-300"
+          >
+            <Bell className="w-8 h-8 text-amber-600 dark:text-amber-300 shrink-0" aria-hidden="true" />
+            <div>
+              <span className="block leading-tight">View Reminders</span>
+              <span className="block text-xs font-medium text-amber-800 dark:text-amber-300 mt-0.5">Today&apos;s gentle alerts</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/patient/loved-ones')}
+            data-testid="quick-action-family"
+            className="flex items-center gap-3.5 p-4 min-h-[76px] rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border-2 border-emerald-200 dark:border-emerald-700 text-emerald-950 dark:text-emerald-100 font-extrabold text-base text-left shadow-2xs transition cursor-pointer focus:outline-none focus:ring-4 focus:ring-emerald-300 sm:col-span-2 lg:col-span-2"
+          >
+            <Users className="w-8 h-8 text-emerald-600 dark:text-emerald-300 shrink-0" aria-hidden="true" />
+            <div>
+              <span className="block leading-tight">Family &amp; Loved Ones</span>
+              <span className="block text-xs font-medium text-emerald-800 dark:text-emerald-300 mt-0.5">See photos, names &amp; voice memories</span>
+            </div>
+          </button>
+        </div>
+      </section>
+
       {/* 2. Asha Conversational Sanctuary Stage */}
-      <section aria-label={dashUi.dashCompanionAria}>
+      <section id="asha-sanctuary-section" aria-label={dashUi.dashCompanionAria}>
         <ConversationalSanctuaryStage
           patientName={patientName}
           onNavigateRoutines={() => {

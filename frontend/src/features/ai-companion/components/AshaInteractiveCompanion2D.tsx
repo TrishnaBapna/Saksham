@@ -124,6 +124,8 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
   const [bodySway, setBodySway] = useState<number>(0);
   const [fps, setFps] = useState<number>(60);
   const [selectedPhraseIndex, setSelectedPhraseIndex] = useState<number>(0);
+  const [canvasUnavailable, setCanvasUnavailable] = useState<boolean>(false);
+  const [fallbackImageFailed, setFallbackImageFailed] = useState<boolean>(false);
 
   // Asset References
   const poseImagesRef = useRef<Record<string, HTMLImageElement>>({});
@@ -212,12 +214,17 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
       ctx = canvas.getContext('2d');
     } catch {
       // Graceful fallback in environments without HTML5 Canvas (e.g. JSDOM testing)
+      setCanvasUnavailable(true);
       return;
     }
-    if (!ctx) return;
+    if (!ctx) {
+      setCanvasUnavailable(true);
+      return;
+    }
 
     const render = (now: number) => {
-      animTimeRef.current++;
+      try {
+        animTimeRef.current++;
       const time = animTimeRef.current;
 
       // FPS tracking
@@ -352,6 +359,9 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
       }
 
       animId = requestAnimationFrame(render);
+      } catch {
+        setCanvasUnavailable(true);
+      }
     };
 
     animId = requestAnimationFrame(render);
@@ -614,14 +624,32 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
             />
           )}
 
-          {/* High-Resolution Companion Canvas (800x1600 internal raster buffer) */}
-          <canvas
-            ref={canvasRef}
-            width={800}
-            height={1600}
-            data-testid="asha-interactive-canvas"
-            className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none transition-transform duration-300"
-          />
+          {/* High-Resolution Companion Canvas (800x1600 internal raster buffer) with safe fallback */}
+          {canvasUnavailable ? (
+            fallbackImageFailed ? (
+              <div className="flex flex-col items-center justify-center text-center p-4 space-y-2 pointer-events-none">
+                <div className="w-20 h-20 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-soft-purple">
+                  <Sparkles className="w-10 h-10" aria-hidden="true" />
+                </div>
+                <span className="text-sm font-bold text-purple-900 dark:text-purple-100">Asha Companion</span>
+              </div>
+            ) : (
+              <img
+                src="/asha-companion/expressions/02_happy.png"
+                alt="Asha Companion"
+                onError={() => setFallbackImageFailed(true)}
+                className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none"
+              />
+            )
+          ) : (
+            <canvas
+              ref={canvasRef}
+              width={800}
+              height={1600}
+              data-testid="asha-interactive-canvas"
+              className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none transition-transform duration-300"
+            />
+          )}
 
           {/* Sanctuary Floating Status Badge */}
           <div className="absolute top-3 left-3 flex items-center pointer-events-none">

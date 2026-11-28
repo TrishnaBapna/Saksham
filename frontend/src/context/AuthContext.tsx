@@ -10,6 +10,7 @@ import {
 import { isLocalDemoEnvironment } from '../features/auth/services/identityService.js';
 import { isFirebaseConfigured } from '../services/firebase.js';
 import { SyncQueueService } from '../services/syncQueueService.js';
+import { HybridApiService } from '../services/hybridApiService.js';
 
 interface AuthContextType {
   currentUser: AuthUser | null;
@@ -82,9 +83,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [currentUser]);
 
-  // Listen to Auth State Changes
+  // Listen to Auth State Changes with safety timeout so loading never stalls
   useEffect(() => {
+    const safetyTimer = setTimeout(() => {
+      setIsLoading(false);
+    }, 6000);
     const unsubscribe = AuthService.onAuthStateChanged((user) => {
+      clearTimeout(safetyTimer);
       if (user) {
         setCurrentUser(user);
         setRoleState(user.role);
@@ -96,7 +101,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setIsLoading(false);
     });
-    return () => unsubscribe();
+    return () => {
+      clearTimeout(safetyTimer);
+      unsubscribe();
+    };
   }, []);
 
   const signIn = useCallback(async (email: string, pass: string, portal: UserRole): Promise<AuthUser> => {
@@ -107,6 +115,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const user = await AuthService.signIn(email, pass, portal);
       setCurrentUser(user);
       setRoleState(user.role);
+      // Best-effort hybrid session sync when VITE_FASTAPI_BASE_URL is configured
+      void HybridApiService.syncServerSession();
       return user;
     } catch (err: any) {
       let message = err?.message || 'Authentication failed.';
@@ -139,6 +149,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = useCallback(async (): Promise<void> => {
     setIsLoading(true);
     try {
+      await HybridApiService.clearServerSession();
       await AuthService.signOut();
       setCurrentUser(null);
     } finally {

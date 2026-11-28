@@ -25,7 +25,7 @@ export const BottomNav: React.FC = () => {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-purple-100 py-2 px-3 shadow-lg"
+      className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-purple-100 dark:border-slate-800 py-2 px-3 shadow-lg"
       aria-label="Patient Bottom Navigation"
     >
       <div className="max-w-md mx-auto flex items-center justify-around">
@@ -36,16 +36,16 @@ export const BottomNav: React.FC = () => {
             <button
               key={item.path}
               onClick={() => navigate(item.path)}
-              className={`flex flex-col items-center justify-center py-1 px-3 rounded-2xl transition-all duration-200 min-w-[64px] min-h-[50px] cursor-pointer ${
+              className={`flex flex-col items-center justify-center py-1.5 px-3.5 rounded-2xl transition-all duration-200 min-w-[70px] min-h-[56px] cursor-pointer ${
                 active
-                  ? 'text-purple-700 bg-purple-50 font-bold scale-105'
-                  : 'text-gray-500 hover:text-purple-600 hover:bg-gray-50 font-medium'
+                  ? 'text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/40 font-extrabold scale-105'
+                  : 'text-gray-600 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-300 hover:bg-gray-50 dark:hover:bg-slate-800 font-semibold'
               }`}
               aria-current={active ? 'page' : undefined}
               aria-label={item.label}
             >
-              <Icon className={`w-5 h-5 mb-0.5 transition-transform ${active ? 'scale-110 text-purple-700' : ''}`} />
-              <span className="text-[11px] tracking-tight">{item.label}</span>
+              <Icon className={`w-6 h-6 mb-0.5 transition-transform ${active ? 'scale-110 text-purple-700 dark:text-purple-300' : ''}`} />
+              <span className="text-xs tracking-tight">{item.label}</span>
             </button>
           );
         })}

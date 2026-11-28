@@ -14,6 +14,8 @@ export interface AccessibilityContextType {
   setFontSize: (size: FontSize) => void;
   highContrast: boolean;
   setHighContrast: (enabled: boolean) => void;
+  darkMode: boolean;
+  setDarkMode: (enabled: boolean) => void;
   simpleMode: boolean;
   setSimpleMode: (enabled: boolean) => void;
 
@@ -54,6 +56,40 @@ export const AccessibilityProvider: React.FC<{ children: React.ReactNode }> = ({
   const [preferences, setPreferencesState] = useState<AshaPersonalizationPreferences>(() => {
     return AshaPersonalizationService.getPreferences(patientId);
   });
+
+  const [darkMode, setDarkModeState] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        return window.localStorage.getItem('saksham_dark_mode') === 'true';
+      }
+    } catch {
+      // Safe storage fallback
+    }
+    return false;
+  });
+
+  const setDarkMode = (enabled: boolean) => {
+    setDarkModeState(enabled);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('saksham_dark_mode', String(enabled));
+      }
+    } catch {
+      // Safe storage fallback
+    }
+  };
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add('dark');
+      root.setAttribute('data-theme', 'dark');
+    } else {
+      root.classList.remove('dark');
+      root.setAttribute('data-theme', 'light');
+    }
+  }, [darkMode]);
 
   // Re-sync when patient account changes (e.g. login, logout, account switch)
   useEffect(() => {
@@ -159,6 +195,8 @@ export const AccessibilityProvider: React.FC<{ children: React.ReactNode }> = ({
         setFontSize,
         highContrast,
         setHighContrast,
+        darkMode,
+        setDarkMode,
         simpleMode,
         setSimpleMode,
 

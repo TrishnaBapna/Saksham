@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Saksham — Assisted Portal Access{% endblock %}
+{% block content %}
+  <h1>Welcome to Saksham NeuroCare</h1>
+  <p>Choose your role below to open the secure sign-in screen. <strong>Patient</strong> is recommended by default.</p>
+  <a class="btn" href="{{ app_url }}?role=patient">Continue as Patient (Default)</a>
+  <a class="btn btn-secondary" href="{{ app_url }}?role=caregiver">Caregiver Portal</a>
+  <a class="btn btn-secondary" href="{{ app_url }}?role=doctor">Doctor Console</a>
+  <a class="btn btn-secondary" href="{{ app_url }}?role=admin">Administrator Hub</a>
+{% endblock %}

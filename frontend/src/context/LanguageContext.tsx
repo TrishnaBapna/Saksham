@@ -285,6 +285,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(langStorageKey, newLang);
       window.localStorage.setItem(hasSelectedKey, 'true');
+      window.dispatchEvent(new CustomEvent('saksham:language-changed', { detail: newLang }));
     }
   }, [hasSelectedKey, langStorageKey, updatePreferences]);
 

@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { RoleSelector } from '../features/auth/components/RoleSelector.js';
 
 describe('RoleSelector Component (Four-Role Medical & Care Entry Screen)', () => {
+  afterEach(() => {
+    cleanup();
+  });
   it('renders branding, tagline and all four visible role cards: Patient, Caregiver, Doctor, and Admin', () => {
     const handleSelect = vi.fn();
     render(<RoleSelector onSelectRole={handleSelect} />);

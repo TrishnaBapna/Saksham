@@ -374,6 +374,9 @@ export class FirebaseAILogicService {
       const model = getGenerativeModel(ai, {
         model: status.modelName,
         systemInstruction: this.buildSystemInstruction(targetLanguage, scopedContext),
+        generationConfig: {
+          temperature: 0.1,
+        },
       });
 
       const historyPrefix =
@@ -381,7 +384,13 @@ export class FirebaseAILogicService {
           ? `[Prior topic: ${turnHistory.lastTopic || turnHistory.lastIntent}]\n`
           : '';
 
-      const result = await model.generateContent(`${historyPrefix}${anonymizedQuery}`);
+      const CLOUD_AI_TIMEOUT_MS = 8000;
+      const result = await Promise.race([
+        model.generateContent(`${historyPrefix}${anonymizedQuery}`),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('AI request timed out after 8000ms')), CLOUD_AI_TIMEOUT_MS)
+        ),
+      ]);
       const responseText = result?.response?.text?.()?.trim() || '';
 
       if (!responseText) {

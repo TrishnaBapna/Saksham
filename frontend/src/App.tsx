@@ -9,6 +9,7 @@ import { PatientExperienceProvider, usePatientExperienceSafe } from './context/P
 import { TopBar } from './components/layout/TopBar.js';
 import { BottomNav } from './components/layout/BottomNav.js';
 import { FloatingUtilityHub } from './components/layout/FloatingUtilityHub.js';
+import { ErrorBoundary } from './components/common/ErrorBoundary.js';
 
 // Auth Pages & Protected Route
 import { LoginPage } from './features/auth/pages/LoginPage.js';
@@ -57,12 +58,13 @@ export const AppContent: React.FC = () => {
   const isPatientRoute = location.pathname.startsWith('/patient');
 
   return (
-    <div className="min-h-screen flex flex-col bg-lavender-50/50">
+    <div className="min-h-screen flex flex-col bg-lavender-50/50 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
       {/* Show TopBar on application dashboard views, hide on dedicated auth or demo screens */}
       {!isAuthRoute && !isDemoRoute && <TopBar />}
 
       <main className="flex-1">
-        <Routes>
+        <ErrorBoundary>
+          <Routes>
           {/* Public Asha 2D Live Interactive Companion Demo */}
           <Route path="/asha-demo" element={<AshaDemoPage />} />
 
@@ -166,7 +168,8 @@ export const AppContent: React.FC = () => {
 
           {/* Catch-all */}
           <Route path="*" element={<Navigate to="/patient" replace />} />
-        </Routes>
+          </Routes>
+        </ErrorBoundary>
       </main>
 
       {/* Persistent Patient Floating Utilities & Bottom Nav (Hybrid mode renders 4 bottom tabs, Asha-only hides them) */}

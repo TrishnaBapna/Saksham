@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CommonLoginForm } from './CommonLoginForm.js';
 import { CharacterVisualizer } from '../../ai-companion/CharacterVisualizer.js';
-import { Heart, Shield } from 'lucide-react';
+import { Heart, Shield, Volume2 } from 'lucide-react';
 import { useLanguage } from '../../../context/LanguageContext.js';
+import { SpeechService } from '../../../services/speechService.js';
 import { getAuthUi } from '../../portals/utils/portalTranslation.js';
 import '../styles/auth.css';
 
@@ -55,11 +56,26 @@ export const PatientLogin: React.FC<PatientLoginProps> = ({
           <CharacterVisualizer characterId="asha" state={characterState} size={115} />
         </div>
 
-        {/* Speech Balloon */}
-        <div className="bg-lavender-100/70 border border-purple-200 rounded-2xl p-3 max-w-xs shadow-xs relative">
-          <p className="text-xs md:text-sm text-purple-900 font-semibold leading-relaxed">
+        {/* Speech Balloon + 1-Tap Read Aloud */}
+        <div className="bg-lavender-100/70 dark:bg-slate-800 border border-purple-200 dark:border-purple-700 rounded-2xl p-3.5 max-w-xs shadow-xs relative space-y-2">
+          <p className="text-sm text-purple-900 dark:text-purple-100 font-semibold leading-relaxed">
             {ui.patientGreetingBubble}
           </p>
+          <button
+            type="button"
+            onClick={() =>
+              SpeechService.speak(
+                `${ui.patientGreetingBubble} Please enter your email and password, then tap the purple button to sign in.`,
+                undefined,
+                undefined,
+                SpeechService.getBCP47(language)
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] rounded-xl bg-white dark:bg-slate-700 border border-purple-200 dark:border-purple-600 text-xs font-bold text-purple-800 dark:text-purple-200 hover:bg-purple-50 transition cursor-pointer"
+          >
+            <Volume2 className="w-4 h-4 text-purple-600 dark:text-purple-300" aria-hidden="true" />
+            <span>Read instructions aloud</span>
+          </button>
         </div>
       </div>
 

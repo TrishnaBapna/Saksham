@@ -89,15 +89,47 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({ onSelectRole }) => {
         </p>
       </div>
 
+      {/* Assisted Entry Default Banner (Patient Selected by Default) */}
+      <div className="mb-8 rounded-3xl border-2 border-purple-300 dark:border-purple-700 bg-gradient-to-r from-purple-50 via-white to-lavender-50 dark:from-slate-800 dark:via-slate-900 dark:to-purple-950/40 p-5 md:p-6 shadow-soft-purple flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="flex items-center gap-4 text-center sm:text-left">
+          <div className="w-12 h-12 rounded-2xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <User className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div>
+            <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-900/60 px-2.5 py-0.5 rounded-full mb-1">
+              Default • Recommended
+            </span>
+            <h2 className="text-lg md:text-xl font-extrabold text-saksham-darkText dark:text-slate-100">
+              Are you here for your daily care &amp; activities?
+            </h2>
+            <p className="text-xs md:text-sm text-gray-600 dark:text-slate-300 mt-0.5">
+              Tap the button to enter Patient Sign-In, or choose another role below.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onSelectRole('patient')}
+          data-testid="assisted-default-patient-btn"
+          className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-6 py-4 min-h-[56px] rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-base shadow-md transition cursor-pointer focus:outline-none focus:ring-4 focus:ring-purple-300"
+        >
+          <span>Continue as Patient</span>
+          <ArrowRight className="w-5 h-5" aria-hidden="true" />
+        </button>
+      </div>
+
       {/* Role Selection Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6">
         {roles.map((role) => {
           const Icon = role.icon;
+          const isDefaultPatient = role.id === 'patient';
           return (
             <div
               key={role.id}
               onClick={() => onSelectRole(role.id)}
-              className={`rounded-3xl p-6 md:p-7 border-2 auth-card-transition auth-card-hover cursor-pointer flex flex-col justify-between shadow-xs ${role.colorClass}`}
+              className={`rounded-3xl p-6 md:p-7 border-2 auth-card-transition auth-card-hover cursor-pointer flex flex-col justify-between shadow-xs ${role.colorClass} ${
+                isDefaultPatient ? 'ring-2 ring-purple-400/70' : ''
+              }`}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => e.key === 'Enter' && onSelectRole(role.id)}
