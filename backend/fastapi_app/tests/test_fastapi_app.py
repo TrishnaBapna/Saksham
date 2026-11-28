@@ -1,7 +1,8 @@
-"""Comprehensive pytest suite for Saksham NeuroCare FastAPI backend."""
+"""Comprehensive pytest suite for Saksham NeuroCare FastAPI backend (Phase 2)."""
 
 import re
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -27,37 +28,148 @@ def test_health_endpoint_and_security_headers():
 def test_unauthenticated_requests_rejected_401():
     assert client.get("/api/v1/auth/me").status_code == 401
     assert client.post("/api/v1/auth/session").status_code == 401
+    assert client.get("/api/v1/patient/overview").status_code == 401
+    assert client.get("/api/v1/caregiver/overview").status_code == 401
+    assert client.get("/api/v1/doctor/overview").status_code == 401
     assert client.get("/api/v1/admin/overview").status_code == 401
     assert client.get("/api/v1/patients/patient-123/summary").status_code == 401
 
 
-def test_forged_or_malformed_token_rejected():
+def test_forged_expired_or_revoked_tokens_rejected():
     res = client.get(
         "/api/v1/auth/me",
         headers={"Authorization": "Bearer short-fake"},
     )
     assert res.status_code == 401
 
+    # Simulate Firebase Admin SDK rejecting an expired or revoked token
+    with patch("app.security.firebase_auth.init_firebase_admin", return_value=True), patch(
+        "firebase_admin.auth.verify_id_token",
+        side_effect=Exception("Token revoked or expired"),
+    ):
+        revoked_res = client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": "Bearer valid-length-revoked-or-expired-token-123456"},
+        )
+        assert revoked_res.status_code == 401
+        assert "Token revoked" not in revoked_res.json()["detail"]
 
-def test_role_based_access_control_enforced():
-    # Mock Firebase Admin token verification & role resolution
+
+def test_role_based_access_control_all_four_roles_and_no_frontend_trust():
+    role_matrix = [
+        ("patient", {"patient": 200, "caregiver": 403, "doctor": 403, "admin": 403}),
+        ("caregiver", {"patient": 403, "caregiver": 200, "doctor": 403, "admin": 403}),
+        ("doctor", {"patient": 403, "caregiver": 403, "doctor": 200, "admin": 403}),
+        ("admin", {"patient": 200, "caregiver": 200, "doctor": 200, "admin": 200}),
+    ]
+
+    for actual_role, expected in role_matrix:
+        with patch(
+            "app.security.firebase_auth.verify_firebase_id_token",
+            return_value={"uid": f"{actual_role}-uid-1", "email": f"{actual_role}@saksham.care"},
+        ), patch(
+            "app.security.firebase_auth.resolve_trusted_role",
+            return_value=(actual_role, "verified", f"Demo {actual_role}"),
+        ):
+            # Even if attacker sends spoofed X-User-Role: admin header, server ignores it
+            headers = {
+                "Authorization": "Bearer valid-mocked-firebase-id-token-1234567890",
+                "X-User-Role": "admin",
+            }
+            assert client.get("/api/v1/patient/overview", headers=headers).status_code == expected["patient"]
+            assert client.get("/api/v1/caregiver/overview", headers=headers).status_code == expected["caregiver"]
+            assert client.get("/api/v1/doctor/overview", headers=headers).status_code == expected["doctor"]
+            assert client.get("/api/v1/admin/overview", headers=headers).status_code == expected["admin"]
+
+
+def test_relationship_authorization_for_patient_caregiver_and_doctor():
+    # 1. Patient horizontal privilege escalation blocked
     with patch(
         "app.security.firebase_auth.verify_firebase_id_token",
-        return_value={"uid": "patient-uid-1", "email": "patient@saksham.care"},
+        return_value={"uid": "patient-uid-1"},
     ), patch(
         "app.security.firebase_auth.resolve_trusted_role",
         return_value=("patient", "verified", "Demo Patient"),
     ):
-        # Patient cannot access admin or doctor or another patient's records
         headers = {"Authorization": "Bearer valid-mocked-firebase-id-token-1234567890"}
-        assert client.get("/api/v1/admin/overview", headers=headers).status_code == 403
-        assert client.get("/api/v1/doctor/overview", headers=headers).status_code == 403
-        assert client.get("/api/v1/caregiver/overview", headers=headers).status_code == 403
         assert client.get("/api/v1/patients/other-patient-uid/summary", headers=headers).status_code == 403
-        # Patient CAN access own summary
         own = client.get("/api/v1/patients/patient-uid-1/summary", headers=headers)
         assert own.status_code == 200
         assert own.json()["accessed_by_role"] == "patient"
+        # Invalid patient_id rejected by FastAPI Path validation
+        assert client.get("/api/v1/patients/bad$id/summary", headers=headers).status_code == 422
+
+    # 2. Caregiver active relationship allowed, unassigned patient blocked
+    def fake_db_for_caregiver(active_target: str):
+        db = MagicMock()
+
+        def collection_side_effect(name: str):
+            col = MagicMock()
+
+            def doc_side_effect(doc_id: str):
+                doc_ref = MagicMock()
+                if name == "relationships" and doc_id == f"caregiver-uid-1_{active_target}":
+                    doc_ref.get.return_value = SimpleNamespace(exists=True, to_dict=lambda: {"status": "active"})
+                else:
+                    doc_ref.get.return_value = SimpleNamespace(exists=False, to_dict=lambda: {})
+                return doc_ref
+
+            col.document.side_effect = doc_side_effect
+            col.where.return_value.where.return_value.where.return_value.limit.return_value.get.return_value = []
+            return col
+
+        db.collection.side_effect = collection_side_effect
+        return db
+
+    with patch(
+        "app.security.firebase_auth.verify_firebase_id_token",
+        return_value={"uid": "caregiver-uid-1"},
+    ), patch(
+        "app.security.firebase_auth.resolve_trusted_role",
+        return_value=("caregiver", "verified", "Demo Caregiver"),
+    ), patch(
+        "app.security.firebase_auth.get_firestore_client",
+        return_value=fake_db_for_caregiver("patient-uid-1"),
+    ):
+        headers = {"Authorization": "Bearer valid-mocked-firebase-id-token-1234567890"}
+        assert client.get("/api/v1/patients/patient-uid-1/summary", headers=headers).status_code == 200
+        assert client.get("/api/v1/patients/unassigned-patient/summary", headers=headers).status_code == 403
+
+    # 3. Doctor active assignment allowed, unassigned blocked
+    def fake_db_for_doctor(active_target: str):
+        db = MagicMock()
+
+        def collection_side_effect(name: str):
+            col = MagicMock()
+
+            def doc_side_effect(doc_id: str):
+                doc_ref = MagicMock()
+                if name == "doctorAssignments" and doc_id == f"doctor-uid-1_{active_target}":
+                    doc_ref.get.return_value = SimpleNamespace(exists=True, to_dict=lambda: {"status": "active"})
+                else:
+                    doc_ref.get.return_value = SimpleNamespace(exists=False, to_dict=lambda: {})
+                return doc_ref
+
+            col.document.side_effect = doc_side_effect
+            col.where.return_value.where.return_value.where.return_value.limit.return_value.get.return_value = []
+            return col
+
+        db.collection.side_effect = collection_side_effect
+        return db
+
+    with patch(
+        "app.security.firebase_auth.verify_firebase_id_token",
+        return_value={"uid": "doctor-uid-1"},
+    ), patch(
+        "app.security.firebase_auth.resolve_trusted_role",
+        return_value=("doctor", "verified", "Demo Doctor"),
+    ), patch(
+        "app.security.firebase_auth.get_firestore_client",
+        return_value=fake_db_for_doctor("patient-uid-1"),
+    ):
+        headers = {"Authorization": "Bearer valid-mocked-firebase-id-token-1234567890"}
+        assert client.get("/api/v1/patients/patient-uid-1/summary", headers=headers).status_code == 200
+        assert client.get("/api/v1/patients/unassigned-patient/summary", headers=headers).status_code == 403
 
 
 def test_hybrid_session_cookie_creation_rotation_and_logout():
@@ -89,7 +201,7 @@ def test_session_store_rotation_and_expiry():
 
     rotated = store.rotate_session(sid1, ttl_seconds=60)
     assert rotated is not None
-    sid2, data2 = rotated
+    sid2, _ = rotated
     assert sid2 != sid1
     assert store.get_session(sid1) is None
     assert store.get_session(sid2)["uid"] == "uid-1"

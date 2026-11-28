@@ -3,7 +3,7 @@ Protected role-validated API routes for Patient, Caregiver, Doctor, and Admin po
 plus a rate-limited AI safe-fallback endpoint.
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from pydantic import BaseModel, Field
 
 from ..security.firebase_auth import (
@@ -23,9 +23,9 @@ class SafeFallbackRequest(BaseModel):
     language: str = Field(default="en", min_length=2, max_length=8)
 
 
-@router.get("/patients/{patient_id}/summary")
+@router.get("/patients/{patient_id}/summary", dependencies=[Depends(enforce_rate_limit)])
 async def get_patient_summary(
-    patient_id: str,
+    patient_id: str = Path(..., min_length=3, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"),
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     verify_patient_access(user, patient_id)
@@ -37,21 +37,28 @@ async def get_patient_summary(
     }
 
 
-@router.get("/caregiver/overview")
+@router.get("/patient/overview", dependencies=[Depends(enforce_rate_limit)])
+async def patient_overview(
+    user: AuthenticatedUser = Depends(require_roles("patient", "admin")),
+):
+    return {"portal": "patient", "uid": user.uid, "role": user.role}
+
+
+@router.get("/caregiver/overview", dependencies=[Depends(enforce_rate_limit)])
 async def caregiver_overview(
     user: AuthenticatedUser = Depends(require_roles("caregiver", "admin")),
 ):
     return {"portal": "caregiver", "uid": user.uid, "role": user.role}
 
 
-@router.get("/doctor/overview")
+@router.get("/doctor/overview", dependencies=[Depends(enforce_rate_limit)])
 async def doctor_overview(
     user: AuthenticatedUser = Depends(require_roles("doctor", "admin")),
 ):
     return {"portal": "doctor", "uid": user.uid, "role": user.role}
 
 
-@router.get("/admin/overview")
+@router.get("/admin/overview", dependencies=[Depends(enforce_rate_limit)])
 async def admin_overview(
     user: AuthenticatedUser = Depends(require_roles("admin")),
 ):

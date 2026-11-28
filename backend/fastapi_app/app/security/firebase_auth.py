@@ -86,13 +86,13 @@ def verify_firebase_id_token(id_token: str) -> Dict[str, Any]:
     try:
         from firebase_admin import auth
 
-        decoded = auth.verify_id_token(id_token, check_revoked=False)
+        decoded = auth.verify_id_token(id_token, check_revoked=True)
         return decoded
     except Exception as exc:
-        logger.info("Rejected invalid/expired Firebase ID token: %s", type(exc).__name__)
+        logger.info("Rejected invalid/expired/revoked Firebase ID token: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token.",
+            detail="Invalid, expired, or revoked authentication token.",
         )
 
 
@@ -209,10 +209,25 @@ def verify_patient_access(actor: AuthenticatedUser, target_patient_id: str) -> N
         )
 
     collection_name = "relationships" if actor.role == "caregiver" else "doctorAssignments"
+    actor_field = "caregiverId" if actor.role == "caregiver" else "doctorId"
     doc_id = f"{actor.uid}_{target_patient_id}"
     snap = db.collection(collection_name).document(doc_id).get()
-    if not snap.exists or (snap.to_dict() or {}).get("status") != "active":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not actively assigned to this patient.",
-        )
+    if snap.exists and (snap.to_dict() or {}).get("status") == "active":
+        return
+
+    # Fallback query if document used an auto-generated ID
+    matches = (
+        db.collection(collection_name)
+        .where(actor_field, "==", actor.uid)
+        .where("patientId", "==", target_patient_id)
+        .where("status", "==", "active")
+        .limit(1)
+        .get()
+    )
+    if matches:
+        return
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="You are not actively assigned to this patient.",
+    )

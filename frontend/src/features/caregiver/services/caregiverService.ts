@@ -153,46 +153,52 @@ export class CaregiverService {
 
     try {
       // 1. Direct relationship lookup if targetPatientId is specified
+      // Wrapped in its own try/catch because Firestore rules evaluate resource.data on getDoc
+      // and throw permission-denied if the document uses an auto-generated ID instead of `${caregiverId}_${targetPatientId}`.
       if (targetPatientId && targetPatientId !== 'demo-patient-001') {
-        const relDocId = `${caregiverId}_${targetPatientId}`;
-        const relDocRef = doc(db, 'relationships', relDocId);
-        const relSnap = await getDoc(relDocRef);
+        try {
+          const relDocId = `${caregiverId}_${targetPatientId}`;
+          const relDocRef = doc(db, 'relationships', relDocId);
+          const relSnap = await getDoc(relDocRef);
 
-        if (relSnap.exists()) {
-          const data = relSnap.data();
-          const status = normalizeRelationshipStatus(data.status);
-          const patientName = data.patientName || (status === 'active' ? 'Assigned Patient' : 'Unconfirmed Patient');
+          if (relSnap.exists()) {
+            const data = relSnap.data();
+            const status = normalizeRelationshipStatus(data.status);
+            const patientName = data.patientName || (status === 'active' ? 'Assigned Patient' : 'Unconfirmed Patient');
 
-          if (status === 'active') {
-            const perms = data.permissions || {};
+            if (status === 'active') {
+              const perms = data.permissions || {};
+              return {
+                patientId: targetPatientId,
+                patientName,
+                relationshipType: data.relationshipType || 'family_member',
+                relationshipStatus: 'active',
+                permissions: {
+                  canViewDashboard: perms.canViewDashboard !== false,
+                  canManageRoutines: perms.canManageRoutines !== false,
+                  canMonitorActivities: perms.canMonitorActivities !== false,
+                  canReceiveAlerts: perms.canReceiveAlerts !== false,
+                  canAssistMemoryCues: perms.canAssistMemoryCues !== false,
+                  canCommunicateWithDoctor: perms.canCommunicateWithDoctor !== false,
+                  canViewRestrictedClinical: Boolean(perms.canViewRestrictedClinical),
+                  canReadCalendar: !!(data.canReadCalendar ?? perms.canReadCalendar),
+                  canCreateCalendarEvents: !!(data.canCreateCalendarEvents ?? perms.canCreateCalendarEvents),
+                  canEditCalendarEvents: !!(data.canEditCalendarEvents ?? perms.canEditCalendarEvents),
+                  canDeleteCalendarEvents: !!(data.canDeleteCalendarEvents ?? perms.canDeleteCalendarEvents),
+                },
+              };
+            }
+
             return {
               patientId: targetPatientId,
               patientName,
-              relationshipType: data.relationshipType || 'family_member',
-              relationshipStatus: 'active',
-              permissions: {
-                canViewDashboard: perms.canViewDashboard !== false,
-                canManageRoutines: perms.canManageRoutines !== false,
-                canMonitorActivities: perms.canMonitorActivities !== false,
-                canReceiveAlerts: perms.canReceiveAlerts !== false,
-                canAssistMemoryCues: perms.canAssistMemoryCues !== false,
-                canCommunicateWithDoctor: perms.canCommunicateWithDoctor !== false,
-                canViewRestrictedClinical: Boolean(perms.canViewRestrictedClinical),
-                canReadCalendar: !!(data.canReadCalendar ?? perms.canReadCalendar),
-                canCreateCalendarEvents: !!(data.canCreateCalendarEvents ?? perms.canCreateCalendarEvents),
-                canEditCalendarEvents: !!(data.canEditCalendarEvents ?? perms.canEditCalendarEvents),
-                canDeleteCalendarEvents: !!(data.canDeleteCalendarEvents ?? perms.canDeleteCalendarEvents),
-              },
+              relationshipType: data.relationshipType,
+              relationshipStatus: status,
+              permissions: { ...EMPTY_CAREGIVER_PERMISSIONS },
             };
           }
-
-          return {
-            patientId: targetPatientId,
-            patientName,
-            relationshipType: data.relationshipType,
-            relationshipStatus: status,
-            permissions: { ...EMPTY_CAREGIVER_PERMISSIONS },
-          };
+        } catch {
+          // Fall through to query-based lookup below
         }
       }
 
@@ -205,8 +211,11 @@ export class CaregiverService {
       const querySnap = await getDocs(relQuery);
 
       if (querySnap && !querySnap.empty && querySnap.docs && querySnap.docs.length > 0) {
-        const firstDoc = querySnap.docs[0];
-        const data = firstDoc.data();
+        const matchedDoc =
+          (targetPatientId && targetPatientId !== 'demo-patient-001'
+            ? querySnap.docs.find((d) => d.data()?.patientId === targetPatientId)
+            : undefined) || querySnap.docs[0];
+        const data = matchedDoc.data();
         const perms = data.permissions || {};
         return {
           patientId: data.patientId || '',

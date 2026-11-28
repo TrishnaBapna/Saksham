@@ -17,6 +17,15 @@ export interface HybridSessionResult {
   uid?: string;
   role?: string;
   sessionBackend?: string;
+  status?: number;
+  error?: string;
+}
+
+export interface HybridApiResponse<T = unknown> {
+  configured: boolean;
+  ok: boolean;
+  status: number;
+  data?: T;
   error?: string;
 }
 
@@ -32,62 +41,122 @@ export const HybridApiService = {
     return Boolean(getFastApiBaseUrl());
   },
 
-  async getFirebaseIdToken(): Promise<string | null> {
+  async getFirebaseIdToken(forceRefresh = false): Promise<string | null> {
     if (!isFirebaseConfigured || !app) return null;
     try {
       const auth = getAuth(app);
       const user = auth.currentUser;
       if (!user) return null;
-      return await user.getIdToken();
+      return await user.getIdToken(forceRefresh);
     } catch {
       return null;
     }
   },
 
-  async syncServerSession(): Promise<HybridSessionResult> {
+  async authorizedRequest<T = unknown>(
+    path: string,
+    options: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs?: number } = {}
+  ): Promise<HybridApiResponse<T>> {
     const baseUrl = getFastApiBaseUrl();
     if (!baseUrl) {
-      return { configured: false, authenticated: false };
+      return { configured: false, ok: false, status: 0 };
     }
 
-    const token = await this.getFirebaseIdToken();
+    const executeWithToken = async (token: string): Promise<Response> => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 4000);
+      try {
+        return await fetch(`${baseUrl}${path}`, {
+          method: options.method || 'GET',
+          credentials: 'include',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
+    const token = await this.getFirebaseIdToken(false);
     if (!token) {
-      return { configured: true, authenticated: false, error: 'No Firebase ID token available' };
+      return {
+        configured: true,
+        ok: false,
+        status: 401,
+        error: 'Authentication required.',
+      };
     }
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(`${baseUrl}/api/v1/auth/session`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
+      let res = await executeWithToken(token);
 
-      if (!res.ok) {
-        return { configured: true, authenticated: false, error: `HTTP ${res.status}` };
+      // Gracefully handle expired Firebase ID tokens by forcing one token refresh
+      if (res.status === 401) {
+        const refreshedToken = await this.getFirebaseIdToken(true);
+        if (refreshedToken && refreshedToken !== token) {
+          res = await executeWithToken(refreshedToken);
+        }
       }
 
-      const data = await res.json();
-      return {
-        configured: true,
-        authenticated: Boolean(data.authenticated),
-        uid: data.uid,
-        role: data.role,
-        sessionBackend: data.session_backend,
-      };
+      if (!res.ok) {
+        return {
+          configured: true,
+          ok: false,
+          status: res.status,
+          error:
+            res.status === 403
+              ? 'You are not authorized to access this resource.'
+              : res.status === 401
+              ? 'Your session has expired. Please sign in again.'
+              : `Request failed (HTTP ${res.status}).`,
+        };
+      }
+
+      const data = (await res.json()) as T;
+      return { configured: true, ok: true, status: res.status, data };
     } catch (err: any) {
       return {
         configured: true,
-        authenticated: false,
-        error: err?.name === 'AbortError' ? 'Timeout' : 'Network unavailable',
+        ok: false,
+        status: 0,
+        error: err?.name === 'AbortError' ? 'Request timed out' : 'Network unavailable',
       };
     }
+  },
+
+  async syncServerSession(): Promise<HybridSessionResult> {
+    const res = await this.authorizedRequest<{
+      authenticated?: boolean;
+      uid?: string;
+      role?: string;
+      session_backend?: string;
+    }>('/api/v1/auth/session', { method: 'POST' });
+
+    if (!res.configured) {
+      return { configured: false, authenticated: false };
+    }
+
+    if (!res.ok || !res.data) {
+      return {
+        configured: true,
+        authenticated: false,
+        status: res.status,
+        error: res.error,
+      };
+    }
+
+    return {
+      configured: true,
+      authenticated: Boolean(res.data.authenticated),
+      uid: res.data.uid,
+      role: res.data.role,
+      sessionBackend: res.data.session_backend,
+      status: res.status,
+    };
   },
 
   async clearServerSession(): Promise<void> {
