@@ -42,7 +42,15 @@ service cloud.firestore {
       return hasRole('patient');
     }
 
-    // Caregivers can ONLY access patients through an active authorized relationship
+    // Approved doctors must hold verified/active status in users/{uid} (or verified claim)
+    function isDoctorVerified() {
+      return isDoctor() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status in ['verified', 'active']
+      );
+    }
+
+    // Caregivers can ONLY access patients through an active Admin-approved relationship
     function isConnectedCaregiver(patientId) {
       return isCaregiver() &&
         exists(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)) &&
@@ -61,21 +69,53 @@ service cloud.firestore {
         );
     }
 
-    // Doctors can ONLY access patients when an explicit active assignment exists in doctorAssignments
+    // Admin-governed Caregiver Permission check (allows explicit true or legacy omitted key, denies explicit false)
+    function hasCaregiverPermission(patientId, permKey) {
+      return isConnectedCaregiver(patientId) && (
+        ('permissions' in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data &&
+         permKey in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data.permissions &&
+         get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data.permissions[permKey] == true) ||
+        (!('permissions' in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data &&
+           permKey in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data.permissions) &&
+         permKey in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data &&
+         get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data[permKey] == true) ||
+        (!('permissions' in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data &&
+           permKey in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data.permissions) &&
+         !(permKey in get(/databases/$(database)/documents/relationships/$(request.auth.uid + '_' + patientId)).data))
+      );
+    }
+
+    // Doctors can ONLY access patients when verified AND an explicit active Admin-approved assignment exists
     function isAssignedDoctor(patientId) {
-      return isDoctor() &&
+      return isDoctorVerified() &&
         exists(/databases/$(database)/documents/doctorAssignments/$(request.auth.uid + '_' + patientId)) &&
         get(/databases/$(database)/documents/doctorAssignments/$(request.auth.uid + '_' + patientId)).data.status == 'active';
     }
 
+    // Patient viewing their actively assigned Doctor or actively connected Caregiver profile summary
+    function isPatientViewingAssignedDoctor(doctorId) {
+      return isPatient() &&
+        exists(/databases/$(database)/documents/doctorAssignments/$(doctorId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/doctorAssignments/$(doctorId + '_' + request.auth.uid)).data.status == 'active';
+    }
+
+    function isPatientViewingConnectedCaregiver(caregiverId) {
+      return isPatient() &&
+        exists(/databases/$(database)/documents/relationships/$(caregiverId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/relationships/$(caregiverId + '_' + request.auth.uid)).data.status == 'active';
+    }
+
     // --- 1. Users Collection Security ---
     match /users/{userId} {
-      // Users can read their own profile, assigned doctors, connected caregivers, or admins
+      // Users can read their own profile, assigned doctors, connected caregivers, admins,
+      // and patients can read basic profile metadata of their actively assigned doctor / caregiver
       allow read: if isAuthenticated() && (
         isOwner(userId) ||
         isAdmin() ||
         isAssignedDoctor(userId) ||
-        isConnectedCaregiver(userId)
+        isConnectedCaregiver(userId) ||
+        isPatientViewingAssignedDoctor(userId) ||
+        isPatientViewingConnectedCaregiver(userId)
       );
 
       // CREATION SECURITY:
@@ -556,27 +596,49 @@ service cloud.firestore {
       allow read: if isAuthenticated() && (
         isOwner(resource.data.patientId) ||
         isConnectedCaregiver(resource.data.patientId) ||
-        isAssignedDoctor(resource.data.patientId)
+        isAssignedDoctor(resource.data.patientId) ||
+        isAdmin()
       );
       allow create: if isAuthenticated() && (
         isOwner(request.resource.data.patientId) ||
-        isConnectedCaregiver(request.resource.data.patientId) ||
+        (hasCaregiverPermission(request.resource.data.patientId, 'canManageRoutines') &&
+         (!('isClinicianPrescribed' in request.resource.data) || request.resource.data.isClinicianPrescribed != true) &&
+         (!('isSafetyLocked' in request.resource.data) || request.resource.data.isSafetyLocked != true)) ||
         isAssignedDoctor(request.resource.data.patientId)
       );
       allow update: if isAuthenticated() && (
         (isOwner(resource.data.patientId) && request.resource.data.patientId == resource.data.patientId) ||
-        (isConnectedCaregiver(resource.data.patientId) &&
+        (hasCaregiverPermission(resource.data.patientId, 'canManageRoutines') &&
          request.resource.data.patientId == resource.data.patientId &&
          (!('isClinicianPrescribed' in resource.data) || resource.data.isClinicianPrescribed != true) &&
          (!('isSafetyLocked' in resource.data) || resource.data.isSafetyLocked != true) &&
-         (!('isSafetyLocked' in request.resource.data) || request.resource.data.isSafetyLocked == resource.data.isSafetyLocked))
+         (!('isSafetyLocked' in request.resource.data) || request.resource.data.isSafetyLocked == resource.data.isSafetyLocked)) ||
+        (isAssignedDoctor(resource.data.patientId) && request.resource.data.patientId == resource.data.patientId)
       );
       allow delete: if isAuthenticated() && (
         isOwner(resource.data.patientId) ||
-        (isConnectedCaregiver(resource.data.patientId) &&
+        (hasCaregiverPermission(resource.data.patientId, 'canManageRoutines') &&
          (!('isClinicianPrescribed' in resource.data) || resource.data.isClinicianPrescribed != true) &&
          (!('isSafetyLocked' in resource.data) || resource.data.isSafetyLocked != true))
       );
+    }
+
+    // --- 3a. Immutable Routine Change History (Caregiver/Patient Audit Log) ---
+    match /routineChangeHistory/{changeId} {
+      allow read: if isAuthenticated() && (
+        isOwner(resource.data.patientId) ||
+        isConnectedCaregiver(resource.data.patientId) ||
+        isAssignedDoctor(resource.data.patientId) ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+        request.resource.data.actorUid == request.auth.uid &&
+        request.resource.data.action in ['created', 'updated', 'reordered', 'deleted'] &&
+        (
+          isOwner(request.resource.data.patientId) ||
+          hasCaregiverPermission(request.resource.data.patientId, 'canManageRoutines')
+        );
+      allow update, delete: if false;
     }
 
     // --- 3b. Routine Attempt Records ---
@@ -638,67 +700,38 @@ service cloud.firestore {
       allow update, delete: if false; // Append-only
     }
 
-    // --- 7. Relationships (Caregiver <-> Patient) ---
+    // --- 7. Relationships (Caregiver <-> Patient, Strictly Admin-Governed) ---
     match /relationships/{relationshipId} {
-      // 1. Read: Only the connected patient, the caregiver, or an administrator
+      // Read: Connected patient, connected caregiver, actively assigned doctor of the patient (authorised coordination), or admin
       allow read: if isAuthenticated() && (
         request.auth.uid == resource.data.patientId ||
         request.auth.uid == resource.data.caregiverId ||
+        (isAssignedDoctor(resource.data.patientId) && resource.data.status == 'active') ||
         isAdmin()
       );
 
-      // 2. Create:
-      // - Caregivers CANNOT create pre-approved ('active') relationships with arbitrary patients!
-      // - Caregiver-initiated link requests MUST have status == 'pending'
-      // - Patient-initiated invitations can be created with status 'pending' or 'active'
-      // - Document ID must strictly match $(caregiverId)_$(patientId)
-      allow create: if isAuthenticated() && (
-        isAdmin() ||
-        (
-          request.auth.uid == request.resource.data.caregiverId &&
-          request.resource.data.status == 'pending' &&
-          relationshipId == request.resource.data.caregiverId + '_' + request.resource.data.patientId &&
-          request.resource.data.keys().hasOnly(['caregiverId', 'patientId', 'status', 'createdAt', 'relationshipType', 'permissions'])
-        ) ||
-        (
-          request.auth.uid == request.resource.data.patientId &&
-          request.resource.data.status in ['pending', 'active'] &&
-          relationshipId == request.resource.data.caregiverId + '_' + request.resource.data.patientId &&
-          request.resource.data.keys().hasOnly(['caregiverId', 'patientId', 'status', 'createdAt', 'relationshipType', 'permissions'])
-        )
-      );
+      // Strictly Admins may create, approve, reject, suspend, or revoke caregiver-patient relationships.
+      // Ordinary users (patients or caregivers) cannot activate or modify relationship records directly.
+      allow create: if isAdmin() &&
+        relationshipId == request.resource.data.caregiverId + '_' + request.resource.data.patientId &&
+        request.resource.data.caregiverId is string &&
+        request.resource.data.patientId is string &&
+        request.resource.data.relationshipType is string &&
+        request.resource.data.status in [
+          'pending', 'active', 'additional_info_required', 'rejected', 'suspended', 'revoked'
+        ];
 
-      // 3. Update:
-      // - Caregivers CANNOT approve their own relationship (CANNOT set status to 'active')!
-      // - Caregivers can only cancel/revoke or modify permissions (status in ['pending', 'cancelled', 'revoked'])
-      // - Patients CAN approve ('active') or revoke ('revoked', 'rejected') relationships
-      // - caregiverId and patientId are strictly immutable
-      allow update: if isAuthenticated() && (
-        isAdmin() ||
-        (
-          request.auth.uid == resource.data.patientId &&
-          request.resource.data.caregiverId == resource.data.caregiverId &&
-          request.resource.data.patientId == resource.data.patientId &&
-          request.resource.data.status in ['active', 'revoked', 'rejected', 'pending']
-        ) ||
-        (
-          request.auth.uid == resource.data.caregiverId &&
-          request.resource.data.caregiverId == resource.data.caregiverId &&
-          request.resource.data.patientId == resource.data.patientId &&
-          request.resource.data.status in ['pending', 'cancelled', 'revoked'] &&
-          request.resource.data.status != 'active'
-        )
-      );
+      allow update: if isAdmin() &&
+        request.resource.data.caregiverId == resource.data.caregiverId &&
+        request.resource.data.patientId == resource.data.patientId &&
+        request.resource.data.status in [
+          'pending', 'active', 'additional_info_required', 'rejected', 'suspended', 'revoked'
+        ];
 
-      // 4. Delete: Either patient, caregiver, or administrator can terminate access
-      allow delete: if isAuthenticated() && (
-        request.auth.uid == resource.data.patientId ||
-        request.auth.uid == resource.data.caregiverId ||
-        isAdmin()
-      );
+      allow delete: if isAdmin();
     }
 
-    // --- 8. Doctor Clinical Assignments ---
+    // --- 8. Doctor Clinical Assignments (Strictly Admin-Governed) ---
     match /doctorAssignments/{assignmentId} {
       allow read: if isAuthenticated() && (
         request.auth.uid == resource.data.doctorId ||
@@ -708,29 +741,97 @@ service cloud.firestore {
       // Strictly administrators can create, update, or revoke doctor assignments
       allow create: if isAdmin() &&
         assignmentId == request.resource.data.doctorId + '_' + request.resource.data.patientId &&
-        request.resource.data.keys().hasOnly(['doctorId', 'patientId', 'status', 'assignedAt', 'notes']);
+        request.resource.data.doctorId is string &&
+        request.resource.data.patientId is string &&
+        request.resource.data.status in [
+          'pending', 'active', 'additional_info_required', 'rejected', 'suspended', 'revoked'
+        ];
       allow update: if isAdmin() &&
         request.resource.data.doctorId == resource.data.doctorId &&
-        request.resource.data.patientId == resource.data.patientId;
+        request.resource.data.patientId == resource.data.patientId &&
+        request.resource.data.status in [
+          'pending', 'active', 'additional_info_required', 'rejected', 'suspended', 'revoked'
+        ];
       allow delete: if isAdmin();
     }
 
-    // --- 9. Location Updates (Consent-governed) ---
+    // --- 9. Location Updates (Consent-governed & bounded overwrite) ---
     match /locationUpdates/{updateId} {
       allow read: if isAuthenticated() && (
         isOwner(resource.data.patientId) ||
-        (isConnectedCaregiver(resource.data.patientId) && resource.data.isSharedWithCaregiver == true)
+        (hasCaregiverPermission(resource.data.patientId, 'canReceiveAlerts') &&
+         resource.data.isSharedWithCaregiver == true) ||
+        isAdmin()
       );
-      allow create: if isAuthenticated() && isOwner(request.resource.data.patientId);
-      allow update, delete: if isOwner(resource.data.patientId);
+      allow create: if isAuthenticated() &&
+        isOwner(request.resource.data.patientId) &&
+        request.resource.data.isSharedWithCaregiver is bool &&
+        request.resource.data.latitude is number &&
+        request.resource.data.longitude is number &&
+        request.resource.data.accuracyMeters is number;
+      allow update: if isAuthenticated() &&
+        isOwner(resource.data.patientId) &&
+        request.resource.data.patientId == resource.data.patientId &&
+        request.resource.data.isSharedWithCaregiver is bool;
+      allow delete: if isOwner(resource.data.patientId) || isAdmin();
     }
 
-    // --- 10. Geofences ---
+    // --- 10. Geofences (Authorised Caregiver / Admin Config, Patient Read) ---
     match /geofences/{geofenceId} {
-      allow read, write: if isAuthenticated() && (
+      allow read: if isAuthenticated() && (
         isOwner(resource.data.patientId) ||
-        isConnectedCaregiver(resource.data.patientId)
+        hasCaregiverPermission(resource.data.patientId, 'canReceiveAlerts') ||
+        isAssignedDoctor(resource.data.patientId) ||
+        isAdmin()
       );
+      allow create: if isAuthenticated() &&
+        geofenceId == request.resource.data.patientId &&
+        request.resource.data.radiusMeters is number &&
+        request.resource.data.radiusMeters >= 25 &&
+        request.resource.data.radiusMeters <= 10000 &&
+        (
+          hasCaregiverPermission(request.resource.data.patientId, 'canReceiveAlerts') ||
+          isAdmin()
+        );
+      allow update: if isAuthenticated() &&
+        request.resource.data.patientId == resource.data.patientId &&
+        request.resource.data.radiusMeters is number &&
+        request.resource.data.radiusMeters >= 25 &&
+        request.resource.data.radiusMeters <= 10000 &&
+        (
+          hasCaregiverPermission(resource.data.patientId, 'canReceiveAlerts') ||
+          isAdmin()
+        );
+      allow delete: if isAdmin();
+    }
+
+    // --- 10b. Geofence Safety Events (Zone Exit/Return/Ack Audit) ---
+    match /safetyEvents/{eventId} {
+      allow read: if isAuthenticated() && (
+        isOwner(resource.data.patientId) ||
+        hasCaregiverPermission(resource.data.patientId, 'canReceiveAlerts') ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+        request.resource.data.type in [
+          'EXIT_SAFE_ZONE',
+          'ENTER_SAFE_ZONE',
+          'LOCATION_LOST',
+          'ACCURACY_DEGRADED',
+          'GPS_SIGNAL_LOST',
+          'POOR_GPS_ACCURACY',
+          'GPS_TRACKING_RESUMED',
+          'CONSENT_REVOKED'
+        ] &&
+        (
+          isOwner(request.resource.data.patientId) ||
+          hasCaregiverPermission(request.resource.data.patientId, 'canReceiveAlerts')
+        );
+      allow update: if isAuthenticated() &&
+        request.resource.data.patientId == resource.data.patientId &&
+        request.resource.data.type == resource.data.type &&
+        hasCaregiverPermission(resource.data.patientId, 'canReceiveAlerts');
+      allow delete: if false;
     }
 
     // --- 11. Feedback ---
@@ -743,6 +844,52 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow read: if isAdmin();
       allow write: if false;
+    }
+
+    // --- 13. Doctor Credential Verifications (Admin-governed workflow) ---
+    // Stores sensitive medical registration details & reviewer audit history.
+    // - Only the applying doctor owner or an Admin may read.
+    // - Owner can create/update ONLY in pending/additional_info_required state and CANNOT self-approve.
+    // - Administrators govern verificationStatus/status approvals, rejections, info requests, and suspensions.
+    match /doctorVerifications/{doctorId} {
+      allow read: if isOwner(doctorId) || isAdmin();
+      allow create: if isOwner(doctorId) &&
+        request.resource.data.doctorId == doctorId &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.verificationStatus == 'PENDING_VERIFICATION';
+      allow update: if isAdmin() || (
+        isOwner(doctorId) &&
+        resource.data.status in ['pending', 'additional_info_required'] &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status', 'verificationStatus', 'reviewNotes', 'reviewedBy', 'reviewedByUid', 'reviewedAt', 'doctorId'
+        ])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // --- 14. Relationship Removal & Connection Requests (Admin-Resolved) ---
+    match /relationshipRequests/{requestId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.requesterUid == request.auth.uid ||
+          resource.data.patientId == request.auth.uid ||
+          resource.data.counterpartyId == request.auth.uid
+        )
+      );
+      allow create: if isAuthenticated() &&
+        request.resource.data.requesterUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        (
+          request.resource.data.patientId == request.auth.uid ||
+          request.resource.data.counterpartyId == request.auth.uid
+        );
+      allow update, delete: if isAdmin();
+    }
+
+    // --- 15. Immutable Relationship Audit Logs (Admin-Created, Non-Editable) ---
+    match /relationshipAuditLogs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
     }
   }
 }

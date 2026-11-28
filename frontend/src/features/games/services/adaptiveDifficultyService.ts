@@ -1,6 +1,17 @@
-import { GameDifficulty, GamePacing, GameSessionRecord } from '../../../types/index.js';
+import {
+  AdaptiveAdjustmentRecord,
+  AdaptiveGameplayMode,
+  CompletionStatus,
+  DifficultyAdjustmentDirection,
+  GameAdaptiveParameters,
+  GameDifficulty,
+  GameMechanicProfile,
+  GamePacing,
+  GameProgressSummary,
+  GameSessionRecord,
+} from '../../../types/index.js';
 import { db, isFirebaseConfigured } from '../../../services/firebase.js';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { getEffectivePatientId, isGuestPatient } from '../../auth/services/identityService.js';
 
 export type AdaptiveSyncStatus =
@@ -24,6 +35,39 @@ export interface AdaptiveProfile {
   updatedAt: string;
 }
 
+export interface AdaptiveDifficultyConfig {
+  defaultDifficulty: GameDifficulty;
+  comfortAccuracyMin: number;
+  maxComfortMistakes: number;
+  maxComfortHints: number;
+  struggleAccuracyMax: number;
+  struggleMistakesMin: number;
+  sessionsToIncrease: number;
+  sessionsToDecrease: number;
+  cooldownSessionsAfterAdjustment: number;
+}
+
+export const DEFAULT_ADAPTIVE_CONFIG: AdaptiveDifficultyConfig = {
+  defaultDifficulty: 'Gentle',
+  comfortAccuracyMin: 0.8,
+  maxComfortMistakes: 1,
+  maxComfortHints: 2,
+  struggleAccuracyMax: 0.55,
+  struggleMistakesMin: 3,
+  sessionsToIncrease: 3,
+  sessionsToDecrease: 2,
+  cooldownSessionsAfterAdjustment: 1,
+};
+
+export interface AdaptiveGameMetadata {
+  gameId: string;
+  tier: number; // 0 (Extra Gentle) .. 4 (Stimulating)
+  reversalCooldownRemaining: number;
+  assistiveHintsEnabled: boolean;
+  highClarityMode: boolean;
+  recentAdjustments: AdaptiveAdjustmentRecord[];
+}
+
 export interface SessionEvaluationMetrics {
   sessionId?: string;
   gameId: string;
@@ -31,15 +75,48 @@ export interface SessionEvaluationMetrics {
   durationSeconds: number;
   completed: boolean;
   accuracy?: number; // 0 to 1
+  score?: number; // 0 to 100
+  correctAnswers?: number;
+  incorrectAnswers?: number;
+  attempts?: number;
   mistakesCount?: number;
   hintsUsedCount?: number;
   pauseCount?: number;
+  reactionTimeMs?: number;
+  isInterrupted?: boolean;
+  completionStatus?: CompletionStatus;
   patientFeedback?: string;
   difficultyAtPlay?: GameDifficulty;
 }
 
+export interface AdaptiveSessionEvaluationOutcome {
+  profile: AdaptiveProfile;
+  metadata: AdaptiveGameMetadata;
+  adaptedParams: GameAdaptiveParameters;
+  difficultyBefore: GameDifficulty;
+  difficultyAfter: GameDifficulty;
+  difficultyAdjustment: DifficultyAdjustmentDirection;
+  adjustmentReason: string;
+  completionStatus: CompletionStatus;
+  normalizedAccuracy?: number;
+}
+
+const PACING_BY_DIFFICULTY: Record<GameDifficulty, GamePacing> = {
+  Gentle: 'calm',
+  Moderate: 'balanced',
+  Stimulating: 'agile',
+};
+
+const BASE_TIER_BY_DIFFICULTY: Record<GameDifficulty, number> = {
+  Gentle: 1,
+  Moderate: 2,
+  Stimulating: 4,
+};
+
 export class AdaptiveDifficultyService {
   private static inMemoryProfiles: Record<string, AdaptiveProfile> = {};
+  private static inMemoryGameProfiles: Record<string, AdaptiveProfile> = {};
+  private static inMemoryGameMeta: Record<string, AdaptiveGameMetadata> = {};
   private static isOnlineListenerRegistered = false;
 
   private static getProfileKey(patientId: string): string {
@@ -50,6 +127,30 @@ export class AdaptiveDifficultyService {
   private static getPendingSyncKey(patientId: string): string {
     const effectiveId = getEffectivePatientId({ uid: patientId });
     return `saksham_pending_adaptive_sync_${effectiveId}`;
+  }
+
+  private static getSafeGameSlug(gameId: string): string {
+    return (gameId || 'global').replace(/[^a-zA-Z0-9_-]/g, '_');
+  }
+
+  public static getGameDocId(gameId: string): string {
+    return `mindGames_${this.getSafeGameSlug(gameId)}`;
+  }
+
+  private static getGameCacheKey(effectiveId: string, gameId: string): string {
+    return `${effectiveId}::${this.getSafeGameSlug(gameId)}`;
+  }
+
+  private static getGameProfileStorageKey(effectiveId: string, gameId: string): string {
+    return `saksham_adaptive_profile_${effectiveId}__${this.getSafeGameSlug(gameId)}`;
+  }
+
+  private static getGameMetaStorageKey(effectiveId: string, gameId: string): string {
+    return `saksham_adaptive_meta_${effectiveId}__${this.getSafeGameSlug(gameId)}`;
+  }
+
+  private static getPendingGameSyncKey(effectiveId: string, gameId: string): string {
+    return `saksham_pending_game_adaptive_sync_${effectiveId}__${this.getSafeGameSlug(gameId)}`;
   }
 
   private static safeGetItem(key: string): string | null {
@@ -97,7 +198,6 @@ export class AdaptiveDifficultyService {
     if (this.isOnlineListenerRegistered || typeof window === 'undefined') return;
     this.isOnlineListenerRegistered = true;
     window.addEventListener('online', () => {
-      // Find all active patient keys in localStorage with pending changes
       try {
         for (let i = 0; i < window.localStorage.length; i++) {
           const key = window.localStorage.key(i);
@@ -106,6 +206,17 @@ export class AdaptiveDifficultyService {
             this.syncPendingProfile(patientId).catch((err) => {
               console.warn('[AdaptiveDifficultyService] Reconnection sync error:', err);
             });
+          }
+          if (key && key.startsWith('saksham_pending_game_adaptive_sync_')) {
+            const suffix = key.replace('saksham_pending_game_adaptive_sync_', '');
+            const sepIdx = suffix.indexOf('__');
+            if (sepIdx > 0) {
+              const patientId = suffix.slice(0, sepIdx);
+              const gameId = suffix.slice(sepIdx + 2);
+              this.syncPendingGameProfile(patientId, gameId).catch((err) => {
+                console.warn('[AdaptiveDifficultyService] Game reconnection sync error:', err);
+              });
+            }
           }
         }
       } catch {
@@ -119,6 +230,8 @@ export class AdaptiveDifficultyService {
    */
   public static clearAll(): void {
     this.inMemoryProfiles = {};
+    this.inMemoryGameProfiles = {};
+    this.inMemoryGameMeta = {};
   }
 
   /**
@@ -136,23 +249,32 @@ export class AdaptiveDifficultyService {
       evaluatedSessionIds: [],
       syncStatus: isGuest ? 'local-only' : 'synced',
       adaptationRationale: 'Starting at Gentle pace for soothing, pressure-free engagement.',
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  private static getDefaultMetadata(gameId: string, difficulty: GameDifficulty = 'Gentle'): AdaptiveGameMetadata {
+    return {
+      gameId,
+      tier: BASE_TIER_BY_DIFFICULTY[difficulty],
+      reversalCooldownRemaining: 0,
+      assistiveHintsEnabled: difficulty === 'Gentle',
+      highClarityMode: difficulty === 'Gentle',
+      recentAdjustments: [],
     };
   }
 
   /**
-   * Retrieve the active adaptive difficulty profile for a patient
+   * Retrieve the global fallback adaptive difficulty profile for a patient
    */
   public static getProfile(patientId: string): AdaptiveProfile {
     this.ensureReconnectionListener();
     const effectiveId = getEffectivePatientId({ uid: patientId });
 
-    // Check in-memory first
     if (this.inMemoryProfiles[effectiveId]) {
       return this.inMemoryProfiles[effectiveId];
     }
 
-    // Check localStorage
     const key = this.getProfileKey(effectiveId);
     const stored = this.safeGetItem(key);
     if (stored) {
@@ -173,26 +295,100 @@ export class AdaptiveDifficultyService {
   }
 
   /**
-   * Filter payload strictly to schema allowed in Firestore security rules
+   * Retrieve an individual per-game adaptive profile (isolated per gameId and patientId).
+   * Starts safely at Gentle for each game so excelling at one cognitive game never makes another overwhelming.
    */
-  private static sanitizeForFirestore(profile: AdaptiveProfile): Record<string, any> {
+  public static getGameProfile(patientId: string, gameId: string): AdaptiveProfile {
+    this.ensureReconnectionListener();
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    const cacheKey = this.getGameCacheKey(effectiveId, gameId);
+
+    if (this.inMemoryGameProfiles[cacheKey]) {
+      return this.inMemoryGameProfiles[cacheKey];
+    }
+
+    const storageKey = this.getGameProfileStorageKey(effectiveId, gameId);
+    const stored = this.safeGetItem(storageKey);
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored) as AdaptiveProfile;
+        if (parsed && parsed.currentDifficulty) {
+          this.inMemoryGameProfiles[cacheKey] = parsed;
+          return parsed;
+        }
+      } catch {
+        // Fall through to default
+      }
+    }
+
+    const defaultProfile = this.getDefaultProfile(effectiveId);
+    this.inMemoryGameProfiles[cacheKey] = defaultProfile;
+    return defaultProfile;
+  }
+
+  public static getGameMetadata(patientId: string, gameId: string): AdaptiveGameMetadata {
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    const cacheKey = this.getGameCacheKey(effectiveId, gameId);
+
+    if (this.inMemoryGameMeta[cacheKey]) {
+      return this.inMemoryGameMeta[cacheKey];
+    }
+
+    const storageKey = this.getGameMetaStorageKey(effectiveId, gameId);
+    const stored = this.safeGetItem(storageKey);
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored) as AdaptiveGameMetadata;
+        if (parsed && typeof parsed.tier === 'number') {
+          this.inMemoryGameMeta[cacheKey] = parsed;
+          return parsed;
+        }
+      } catch {
+        // Fall through
+      }
+    }
+
+    const profile = this.getGameProfile(effectiveId, gameId);
+    const def = this.getDefaultMetadata(gameId, profile.currentDifficulty);
+    this.inMemoryGameMeta[cacheKey] = def;
+    return def;
+  }
+
+  private static saveGameMetadata(effectiveId: string, gameId: string, meta: AdaptiveGameMetadata): void {
+    const cacheKey = this.getGameCacheKey(effectiveId, gameId);
+    this.inMemoryGameMeta[cacheKey] = meta;
+    this.safeSetItem(this.getGameMetaStorageKey(effectiveId, gameId), JSON.stringify(meta));
+  }
+
+  /**
+   * Filter payload strictly to schema allowed in Firestore security rules (11 keys exact).
+   */
+  private static sanitizeForFirestore(profile: AdaptiveProfile): Record<string, unknown> {
     const allowed = [
-      'patientId', 'currentDifficulty', 'pacing',
-      'consecutiveComfortableSessions', 'consecutiveStruggleSessions',
-      'lastSessionEvaluated', 'lastEvaluatedSessionId', 'evaluatedSessionIds',
-      'syncStatus', 'adaptationRationale', 'updatedAt'
+      'patientId',
+      'currentDifficulty',
+      'pacing',
+      'consecutiveComfortableSessions',
+      'consecutiveStruggleSessions',
+      'lastSessionEvaluated',
+      'lastEvaluatedSessionId',
+      'evaluatedSessionIds',
+      'syncStatus',
+      'adaptationRationale',
+      'updatedAt',
     ];
-    const payload: Record<string, any> = {};
+    const payload: Record<string, unknown> = {};
     for (const key of allowed) {
-      if ((profile as any)[key] !== undefined) {
-        payload[key] = (profile as any)[key];
+      const value = (profile as unknown as Record<string, unknown>)[key];
+      if (value !== undefined) {
+        payload[key] = value;
       }
     }
     return payload;
   }
 
   /**
-   * Save the updated adaptive difficulty profile with robust offline handling
+   * Save global adaptive profile with offline handling
    */
   public static async saveProfile(profile: AdaptiveProfile): Promise<AdaptiveProfile> {
     const effectiveId = getEffectivePatientId({ uid: profile.patientId });
@@ -210,15 +406,12 @@ export class AdaptiveDifficultyService {
       ...profile,
       patientId: effectiveId,
       syncStatus: resolvedSyncStatus,
-      updatedAt: profile.updatedAt || new Date().toISOString()
+      updatedAt: profile.updatedAt || new Date().toISOString(),
     };
 
-    // Save locally immediately
     this.inMemoryProfiles[effectiveId] = profileToSave;
     const key = this.getProfileKey(effectiveId);
     this.safeSetItem(key, JSON.stringify(profileToSave));
-
-    // Also persist legacy preference keys for backward compatibility
     this.safeSetItem(`saksham_game_difficulty_pref_${effectiveId}`, profileToSave.currentDifficulty);
     this.safeSetItem(`saksham_game_pacing_${effectiveId}`, profileToSave.pacing);
 
@@ -227,37 +420,110 @@ export class AdaptiveDifficultyService {
     }
 
     if (!online) {
-      // Offline: store in UID-scoped pending queue
       this.safeSetItem(this.getPendingSyncKey(effectiveId), JSON.stringify(profileToSave));
       return profileToSave;
     }
 
-    // Online: initiate cloud write
     if (isFirebaseConfigured) {
       try {
         const profileRef = doc(db, 'users', effectiveId, 'adaptiveProfiles', 'mindGames');
         const sanitized = this.sanitizeForFirestore({ ...profileToSave, syncStatus: 'synced' });
         await setDoc(profileRef, sanitized, { merge: true });
 
-        // On successful cloud save, mark synced and clear pending queue
         this.safeRemoveItem(this.getPendingSyncKey(effectiveId));
         const syncedProfile: AdaptiveProfile = {
           ...profileToSave,
-          syncStatus: 'synced'
+          syncStatus: 'synced',
         };
         this.inMemoryProfiles[effectiveId] = syncedProfile;
         this.safeSetItem(key, JSON.stringify(syncedProfile));
         return syncedProfile;
       } catch (err) {
         console.warn('[AdaptiveDifficultyService] Cloud save failed:', err);
-        // Mark sync failed and preserve in pending queue
         const failedProfile: AdaptiveProfile = {
           ...profileToSave,
-          syncStatus: 'sync-failed'
+          syncStatus: 'sync-failed',
         };
         this.inMemoryProfiles[effectiveId] = failedProfile;
         this.safeSetItem(key, JSON.stringify(failedProfile));
         this.safeSetItem(this.getPendingSyncKey(effectiveId), JSON.stringify(failedProfile));
+        return failedProfile;
+      }
+    }
+
+    return profileToSave;
+  }
+
+  /**
+   * Save per-game adaptive profile under users/{uid}/adaptiveProfiles/mindGames_{gameId}
+   * strictly honoring the deployed Firestore 11-key allowlist.
+   */
+  public static async saveGameProfile(
+    profile: AdaptiveProfile,
+    gameId: string
+  ): Promise<AdaptiveProfile> {
+    const effectiveId = getEffectivePatientId({ uid: profile.patientId });
+    const cacheKey = this.getGameCacheKey(effectiveId, gameId);
+    const storageKey = this.getGameProfileStorageKey(effectiveId, gameId);
+    const pendingKey = this.getPendingGameSyncKey(effectiveId, gameId);
+    const isGuest = isGuestPatient(effectiveId);
+    const online = this.isOnline();
+
+    let resolvedSyncStatus: AdaptiveSyncStatus = profile.syncStatus || 'synced';
+    if (isGuest) {
+      resolvedSyncStatus = 'local-only';
+    } else if (!online) {
+      resolvedSyncStatus = 'offline-pending';
+    }
+
+    const profileToSave: AdaptiveProfile = {
+      ...profile,
+      patientId: effectiveId,
+      syncStatus: resolvedSyncStatus,
+      updatedAt: profile.updatedAt || new Date().toISOString(),
+    };
+
+    this.inMemoryGameProfiles[cacheKey] = profileToSave;
+    this.safeSetItem(storageKey, JSON.stringify(profileToSave));
+
+    if (isGuest) {
+      return profileToSave;
+    }
+
+    if (!online) {
+      this.safeSetItem(pendingKey, JSON.stringify(profileToSave));
+      return profileToSave;
+    }
+
+    if (isFirebaseConfigured) {
+      try {
+        const profileRef = doc(
+          db,
+          'users',
+          effectiveId,
+          'adaptiveProfiles',
+          this.getGameDocId(gameId)
+        );
+        const sanitized = this.sanitizeForFirestore({ ...profileToSave, syncStatus: 'synced' });
+        await setDoc(profileRef, sanitized, { merge: true });
+
+        this.safeRemoveItem(pendingKey);
+        const syncedProfile: AdaptiveProfile = {
+          ...profileToSave,
+          syncStatus: 'synced',
+        };
+        this.inMemoryGameProfiles[cacheKey] = syncedProfile;
+        this.safeSetItem(storageKey, JSON.stringify(syncedProfile));
+        return syncedProfile;
+      } catch (err) {
+        console.warn(`[AdaptiveDifficultyService] Game cloud save failed (${gameId}):`, err);
+        const failedProfile: AdaptiveProfile = {
+          ...profileToSave,
+          syncStatus: 'sync-failed',
+        };
+        this.inMemoryGameProfiles[cacheKey] = failedProfile;
+        this.safeSetItem(storageKey, JSON.stringify(failedProfile));
+        this.safeSetItem(pendingKey, JSON.stringify(failedProfile));
         return failedProfile;
       }
     }
@@ -274,6 +540,25 @@ export class AdaptiveDifficultyService {
       return this.getProfile(effectiveId);
     }
 
+    // Flush any queued per-game pending sync keys in parallel safely
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const prefix = `saksham_pending_game_adaptive_sync_${effectiveId}__`;
+        const gameIdsToFlush: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (k && k.startsWith(prefix)) {
+            gameIdsToFlush.push(k.slice(prefix.length));
+          }
+        }
+        await Promise.all(
+          gameIdsToFlush.map((gId) => this.syncPendingGameProfile(effectiveId, gId))
+        );
+      }
+    } catch {
+      // Non-blocking
+    }
+
     const pendingRaw = this.safeGetItem(this.getPendingSyncKey(effectiveId));
     if (!pendingRaw) {
       return this.getProfile(effectiveId);
@@ -285,11 +570,10 @@ export class AdaptiveDifficultyService {
       const sanitized = this.sanitizeForFirestore({ ...pending, syncStatus: 'synced' });
       await setDoc(profileRef, sanitized, { merge: true });
 
-      // Clear pending queue and update local
       this.safeRemoveItem(this.getPendingSyncKey(effectiveId));
       const syncedProfile: AdaptiveProfile = {
         ...pending,
-        syncStatus: 'synced'
+        syncStatus: 'synced',
       };
       this.inMemoryProfiles[effectiveId] = syncedProfile;
       this.safeSetItem(this.getProfileKey(effectiveId), JSON.stringify(syncedProfile));
@@ -300,9 +584,83 @@ export class AdaptiveDifficultyService {
     }
   }
 
+  public static async syncPendingGameProfile(
+    patientId: string,
+    gameId: string
+  ): Promise<AdaptiveProfile> {
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    if (isGuestPatient(effectiveId) || !isFirebaseConfigured || !this.isOnline()) {
+      return this.getGameProfile(effectiveId, gameId);
+    }
+
+    const pendingKey = this.getPendingGameSyncKey(effectiveId, gameId);
+    const pendingRaw = this.safeGetItem(pendingKey);
+    if (!pendingRaw) {
+      return this.getGameProfile(effectiveId, gameId);
+    }
+
+    try {
+      const pending = JSON.parse(pendingRaw) as AdaptiveProfile;
+      const profileRef = doc(
+        db,
+        'users',
+        effectiveId,
+        'adaptiveProfiles',
+        this.getGameDocId(gameId)
+      );
+      const sanitized = this.sanitizeForFirestore({ ...pending, syncStatus: 'synced' });
+      await setDoc(profileRef, sanitized, { merge: true });
+
+      this.safeRemoveItem(pendingKey);
+      const synced: AdaptiveProfile = {
+        ...pending,
+        syncStatus: 'synced',
+      };
+      this.inMemoryGameProfiles[this.getGameCacheKey(effectiveId, gameId)] = synced;
+      this.safeSetItem(this.getGameProfileStorageKey(effectiveId, gameId), JSON.stringify(synced));
+      return synced;
+    } catch (err) {
+      console.warn(`[AdaptiveDifficultyService] syncPendingGameProfile error (${gameId}):`, err);
+      return this.getGameProfile(effectiveId, gameId);
+    }
+  }
+
+  private static resolveCloudMerge(
+    localProfile: AdaptiveProfile,
+    cloudData: AdaptiveProfile
+  ): { adopted: 'cloud' | 'local' | 'equal'; profile: AdaptiveProfile } {
+    const localTime = new Date(localProfile.updatedAt || 0).getTime();
+    const cloudTime = new Date(cloudData.updatedAt || 0).getTime();
+    const mergedSessionIds = Array.from(
+      new Set([...(localProfile.evaluatedSessionIds || []), ...(cloudData.evaluatedSessionIds || [])])
+    ).slice(0, 30);
+
+    if (cloudTime > localTime) {
+      return {
+        adopted: 'cloud',
+        profile: {
+          ...cloudData,
+          evaluatedSessionIds: mergedSessionIds,
+          syncStatus: 'synced',
+        },
+      };
+    }
+
+    if (localTime > cloudTime) {
+      return {
+        adopted: 'local',
+        profile: {
+          ...localProfile,
+          evaluatedSessionIds: mergedSessionIds,
+        },
+      };
+    }
+
+    return { adopted: 'equal', profile: localProfile };
+  }
+
   /**
-   * Load profile from Firestore with strict timestamp conflict protection:
-   * A stale remote profile CANNOT silently overwrite a newer local profile!
+   * Load global profile from Firestore with strict timestamp conflict protection
    */
   public static async syncProfileFromFirestore(patientId: string): Promise<AdaptiveProfile> {
     const effectiveId = getEffectivePatientId({ uid: patientId });
@@ -316,38 +674,20 @@ export class AdaptiveDifficultyService {
       if (snap.exists()) {
         const cloudData = snap.data() as AdaptiveProfile;
         const localProfile = this.getProfile(effectiveId);
+        const { adopted, profile } = this.resolveCloudMerge(localProfile, cloudData);
 
-        const localTime = new Date(localProfile.updatedAt || 0).getTime();
-        const cloudTime = new Date(cloudData.updatedAt || 0).getTime();
-
-        // Merge evaluatedSessionIds so historical session tracking is never lost
-        const mergedSessionIds = Array.from(
-          new Set([...(localProfile.evaluatedSessionIds || []), ...(cloudData.evaluatedSessionIds || [])])
-        ).slice(0, 30);
-
-        if (cloudTime > localTime) {
-          // Cloud has a newer profile: adopt it
-          const mergedCloudProfile: AdaptiveProfile = {
-            ...cloudData,
-            evaluatedSessionIds: mergedSessionIds,
-            syncStatus: 'synced'
-          };
-          this.inMemoryProfiles[effectiveId] = mergedCloudProfile;
-          this.safeSetItem(this.getProfileKey(effectiveId), JSON.stringify(mergedCloudProfile));
-          this.safeSetItem(`saksham_game_difficulty_pref_${effectiveId}`, mergedCloudProfile.currentDifficulty);
-          this.safeSetItem(`saksham_game_pacing_${effectiveId}`, mergedCloudProfile.pacing);
-          return mergedCloudProfile;
-        } else if (localTime > cloudTime) {
-          // Local profile is newer! Push local to cloud instead of overwriting local!
-          await this.saveProfile({
-            ...localProfile,
-            evaluatedSessionIds: mergedSessionIds
-          });
-          return localProfile;
-        } else {
-          // Identical timestamps
+        if (adopted === 'cloud') {
+          this.inMemoryProfiles[effectiveId] = profile;
+          this.safeSetItem(this.getProfileKey(effectiveId), JSON.stringify(profile));
+          this.safeSetItem(`saksham_game_difficulty_pref_${effectiveId}`, profile.currentDifficulty);
+          this.safeSetItem(`saksham_game_pacing_${effectiveId}`, profile.pacing);
+          return profile;
+        }
+        if (adopted === 'local') {
+          await this.saveProfile(profile);
           return localProfile;
         }
+        return localProfile;
       }
     } catch (err) {
       console.warn('[AdaptiveDifficultyService] Cloud sync error:', err);
@@ -357,15 +697,1156 @@ export class AdaptiveDifficultyService {
   }
 
   /**
-   * Core multi-session rolling evaluation algorithm.
-   *
-   * Rules:
-   * 1. Safe default is Gentle / Calm.
-   * 2. Every session has a unique session ID. Repeated evaluation NEVER counts twice.
-   * 3. Requires >= 3 consecutive comfortable sessions across rolling history before stepping up.
-   * 4. Incomplete or abandoned sessions never count as comfortable.
-   * 5. Any struggle signal (or explicit feedback asking for easier pace) immediately relaxes difficulty.
-   * 6. Pauses, taking extra time, and hints are supportive and NOT penalized.
+   * Sync an individual per-game adaptive profile from Firestore with timestamp conflict protection
+   */
+  public static async syncGameProfileFromFirestore(
+    patientId: string,
+    gameId: string
+  ): Promise<AdaptiveProfile> {
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    if (isGuestPatient(effectiveId) || !isFirebaseConfigured || !this.isOnline()) {
+      return this.getGameProfile(effectiveId, gameId);
+    }
+
+    try {
+      const profileRef = doc(
+        db,
+        'users',
+        effectiveId,
+        'adaptiveProfiles',
+        this.getGameDocId(gameId)
+      );
+      const snap = await getDoc(profileRef);
+      if (snap.exists()) {
+        const cloudData = snap.data() as AdaptiveProfile;
+        const localProfile = this.getGameProfile(effectiveId, gameId);
+        const { adopted, profile } = this.resolveCloudMerge(localProfile, cloudData);
+
+        if (adopted === 'cloud') {
+          this.inMemoryGameProfiles[this.getGameCacheKey(effectiveId, gameId)] = profile;
+          this.safeSetItem(
+            this.getGameProfileStorageKey(effectiveId, gameId),
+            JSON.stringify(profile)
+          );
+          return profile;
+        }
+        if (adopted === 'local') {
+          await this.saveGameProfile(profile, gameId);
+          return localProfile;
+        }
+      }
+    } catch (err) {
+      console.warn(`[AdaptiveDifficultyService] Cloud game sync error (${gameId}):`, err);
+    }
+
+    return this.getGameProfile(effectiveId, gameId);
+  }
+
+  /**
+   * Batch sync all per-game profiles for a patient with a single Firestore collection read
+   * so Spark Free read quota stays minimal while preserving per-game continuity across reloads/devices.
+   */
+  public static async syncAllGameProfilesFromFirestore(
+    patientId: string
+  ): Promise<Record<string, AdaptiveProfile>> {
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    const syncedMap: Record<string, AdaptiveProfile> = {};
+
+    if (isGuestPatient(effectiveId) || !isFirebaseConfigured || !this.isOnline()) {
+      return syncedMap;
+    }
+
+    try {
+      const profilesCol = collection(db, 'users', effectiveId, 'adaptiveProfiles');
+      const snapshot = await getDocs(profilesCol);
+
+      for (const docSnap of snapshot.docs) {
+        if (docSnap.id === 'mindGames') {
+          const cloudGlobal = docSnap.data() as AdaptiveProfile;
+          const localGlobal = this.getProfile(effectiveId);
+          const mergedGlobal = this.resolveCloudMerge(localGlobal, cloudGlobal);
+          if (mergedGlobal.adopted === 'cloud') {
+            this.inMemoryProfiles[effectiveId] = mergedGlobal.profile;
+            this.safeSetItem(this.getProfileKey(effectiveId), JSON.stringify(mergedGlobal.profile));
+          }
+          continue;
+        }
+
+        if (docSnap.id.startsWith('mindGames_')) {
+          const gameId = docSnap.id.replace('mindGames_', '');
+          const cloudGame = docSnap.data() as AdaptiveProfile;
+          const localGame = this.getGameProfile(effectiveId, gameId);
+          const merged = this.resolveCloudMerge(localGame, cloudGame);
+          if (merged.adopted === 'cloud') {
+            this.inMemoryGameProfiles[this.getGameCacheKey(effectiveId, gameId)] = merged.profile;
+            this.safeSetItem(
+              this.getGameProfileStorageKey(effectiveId, gameId),
+              JSON.stringify(merged.profile)
+            );
+            syncedMap[gameId] = merged.profile;
+          } else {
+            syncedMap[gameId] = localGame;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[AdaptiveDifficultyService] Batch game profile sync error:', err);
+    }
+
+    return syncedMap;
+  }
+
+  private static parseFeedbackSignals(feedbackRaw?: string): {
+    wantsEasier: boolean;
+    wantsChallenge: boolean;
+    wantsBreak: boolean;
+  } {
+    const feedback = (feedbackRaw || '').toLowerCase();
+    return {
+      wantsEasier:
+        feedback.includes('easier') ||
+        feedback.includes('tricky') ||
+        feedback.includes('difficult') ||
+        feedback.includes('too hard') ||
+        feedback.includes('need help') ||
+        feedback.includes("don't like"),
+      wantsChallenge:
+        feedback.includes('more challenge') ||
+        feedback.includes('too easy'),
+      wantsBreak:
+        feedback.includes('want a break') ||
+        feedback.includes('pause') ||
+        feedback.includes("don't like"),
+    };
+  }
+
+  private static resolveNormalizedAccuracy(metrics: SessionEvaluationMetrics): number | undefined {
+    if (typeof metrics.accuracy === 'number' && !Number.isNaN(metrics.accuracy)) {
+      return Math.max(0, Math.min(1, metrics.accuracy));
+    }
+    if (
+      typeof metrics.correctAnswers === 'number' &&
+      typeof metrics.attempts === 'number' &&
+      metrics.attempts > 0
+    ) {
+      return Math.max(0, Math.min(1, metrics.correctAnswers / metrics.attempts));
+    }
+    if (typeof metrics.score === 'number' && !Number.isNaN(metrics.score)) {
+      return Math.max(0, Math.min(1, metrics.score / 100));
+    }
+    return undefined;
+  }
+
+  private static stepDifficultyDown(current: GameDifficulty): GameDifficulty {
+    if (current === 'Stimulating') return 'Moderate';
+    return 'Gentle';
+  }
+
+  private static stepDifficultyUp(current: GameDifficulty): GameDifficulty {
+    if (current === 'Gentle') return 'Moderate';
+    return 'Stimulating';
+  }
+
+  private static buildMechanicProfileForGame(
+    gameId: string,
+    difficulty: GameDifficulty,
+    tier: number,
+    meta: AdaptiveGameMetadata
+  ): GameMechanicProfile {
+    const recoverySupport =
+      difficulty !== 'Stimulating' && (meta.assistiveHintsEnabled || meta.highClarityMode);
+
+    let mode: AdaptiveGameplayMode =
+      difficulty === 'Gentle'
+        ? recoverySupport
+          ? 'supported_recognition'
+          : 'guided_preview'
+        : difficulty === 'Moderate'
+        ? recoverySupport
+          ? 'supported_recognition'
+          : 'standard_recall'
+        : 'independent_challenge';
+
+    let modeLabel =
+      mode === 'guided_preview'
+        ? 'Guided Preview & Anchors'
+        : mode === 'supported_recognition'
+        ? 'Supported Recognition'
+        : mode === 'standard_recall'
+        ? 'Balanced Recall'
+        : 'Independent Multi-Rule';
+
+    let previewEnabled = difficulty !== 'Stimulating';
+    let previewDurationMs = difficulty === 'Gentle' ? 2200 : difficulty === 'Moderate' ? 1100 : 0;
+    let initialRevealCount = difficulty === 'Gentle' ? 2 : 0;
+    let showFirstAnchor = difficulty === 'Gentle' || recoverySupport;
+    let clueLevel: GameMechanicProfile['clueLevel'] =
+      difficulty === 'Gentle' || recoverySupport
+        ? 'automatic'
+        : difficulty === 'Moderate'
+        ? 'on_demand'
+        : 'minimal';
+    let distractorSimilarity: GameMechanicProfile['distractorSimilarity'] =
+      difficulty === 'Gentle'
+        ? 'distinct'
+        : difficulty === 'Moderate'
+        ? 'moderate'
+        : 'similar';
+    let ruleComplexity: 1 | 2 | 3 =
+      difficulty === 'Gentle' ? 1 : difficulty === 'Moderate' ? 2 : 3;
+    let requiresRecallWithoutRef = difficulty === 'Stimulating';
+    let multiStepStages = difficulty === 'Gentle' ? 1 : difficulty === 'Moderate' ? 2 : 2;
+    const feedbackTone: GameMechanicProfile['feedbackTone'] =
+      difficulty === 'Gentle'
+        ? 'reassuring_guided'
+        : difficulty === 'Moderate'
+        ? 'balanced'
+        : 'independent';
+
+    const summary: string[] = [];
+
+    switch (gameId) {
+      case 'game-matching':
+        if (difficulty === 'Gentle') {
+          previewDurationMs = 2400;
+          summary.push('2.4s visual preview enabled before flip', '3 distinct matching pairs', 'Automatic visual match spotlight on extra effort');
+        } else if (difficulty === 'Moderate') {
+          previewDurationMs = 1100;
+          summary.push('Brief 1.1s glance preview', `${tier >= 3 ? 5 : 4} pairs grid`, 'Manual hint on request');
+        } else {
+          previewEnabled = false;
+          previewDurationMs = 0;
+          summary.push('Direct face-down memory recall (no preview)', '6 pairs including similar visual motifs', 'Independent matching');
+        }
+        break;
+
+      case 'game-objects-recall':
+        if (difficulty === 'Gentle') {
+          previewDurationMs = 2600;
+          summary.push('Observation tray study with recognition choices', '2 clear household item options with functional clue');
+        } else if (difficulty === 'Moderate') {
+          previewDurationMs = 1800;
+          summary.push('Covered-tray multi-item recognition', 'Select all recalled items among calm distractors');
+        } else {
+          summary.push('Delayed change-detection recall', 'Identify shifted or swapped everyday objects');
+        }
+        break;
+
+      case 'game-loved-ones-cues':
+        if (difficulty === 'Gentle') {
+          summary.push('Relationship hint shown upfront', '2 family photo cards');
+        } else if (difficulty === 'Moderate') {
+          summary.push('On-demand relationship clue button', '3 family memory choices');
+        } else {
+          requiresRecallWithoutRef = true;
+          multiStepStages = 2;
+          summary.push('Multi-stage face recognition & story cue', 'Names gently revealed after selection or hint');
+        }
+        break;
+
+      case 'game-visual-search':
+        if (difficulty === 'Gentle') {
+          summary.push('Distinct high-contrast garden symbols', 'Row-highlight scanning cue if needed');
+        } else if (difficulty === 'Moderate') {
+          multiStepStages = 2;
+          summary.push('Dual-target progressive search (find 2 matching targets)', 'Moderate visual distractors');
+        } else {
+          multiStepStages = 3;
+          distractorSimilarity = 'similar';
+          summary.push('3-target sweep among visually similar petals/leaves', 'Compact high-density observation');
+        }
+        break;
+
+      case 'game-spot-difference':
+        if (difficulty === 'Gentle') {
+          summary.push('2x2 side-by-side rooms with 1 clear visual change', 'Highlighted guidance cue');
+        } else if (difficulty === 'Moderate') {
+          multiStepStages = 2;
+          summary.push('3x2 living scene comparison with 2 changes to spot');
+        } else {
+          multiStepStages = 2;
+          distractorSimilarity = 'similar';
+          summary.push('3x3 high-similarity veranda comparison with 2 subtle details');
+        }
+        break;
+
+      case 'game-daily-sequence':
+        if (difficulty === 'Gentle') {
+          summary.push('Reference day timeline guide & Step 1 anchored', '3 morning-to-evening cards with time labels');
+        } else if (difficulty === 'Moderate') {
+          summary.push('Collapsible day guide & broad period cues', '4 chronological cards');
+        } else {
+          requiresRecallWithoutRef = true;
+          summary.push('Time-label-free ordering from procedural memory', '5 full-day sequence steps');
+        }
+        break;
+
+      case 'game-color-sequence':
+      case 'game-melody-sequence':
+        if (difficulty === 'Gentle') {
+          summary.push('Live color trail guide + calming glow tempo', `${gameId === 'game-melody-sequence' ? '3-chime' : '2-3 pad'} sequence`);
+        } else if (difficulty === 'Moderate') {
+          summary.push('Pure sequence playback without spoiler trail', 'Unlimited gentle replay');
+        } else {
+          multiStepStages = 2;
+          summary.push('2-cycle extending sequence without live trail', 'Independent audiovisual memory span');
+        }
+        break;
+
+      case 'game-pattern-completion':
+        if (difficulty === 'Gentle') {
+          summary.push('Alternating AB rule with visual bracket cue', '3 distinct pattern choices');
+        } else if (difficulty === 'Moderate') {
+          multiStepStages = 2;
+          summary.push('Tri-element pattern cycle across 2 sequential steps');
+        } else {
+          multiStepStages = 2;
+          ruleComplexity = 3;
+          summary.push('Dual-rule multi-step sequence across 2 stages', '4 closely matching distractors');
+        }
+        break;
+
+      case 'game-symbol-matching':
+        if (difficulty === 'Gentle') {
+          summary.push('Exact Rangoli symmetry tile match', 'First symmetry accent highlighted');
+        } else if (difficulty === 'Moderate') {
+          summary.push('Detailed petal-count Mandala discrimination among 4 motifs');
+        } else {
+          multiStepStages = 2;
+          summary.push('Mirrored quadrant completion across 2 mandala stages');
+        }
+        break;
+
+      case 'game-word-garden':
+        if (difficulty === 'Gentle') {
+          summary.push('Single missing letter with meaning cue upfront', '3 clear letter tiles');
+        } else if (difficulty === 'Moderate') {
+          multiStepStages = 2;
+          summary.push('2-word sequence with 4 plausible letter options');
+        } else {
+          multiStepStages = 2;
+          requiresRecallWithoutRef = true;
+          summary.push('Dual missing-letter reconstruction (2 blanks per word)', 'Definition-first recall');
+        }
+        break;
+
+      case 'game-object-riddles':
+        if (difficulty === 'Gentle') {
+          summary.push('Contextual picture clue + 3 illustrated word choices');
+        } else if (difficulty === 'Moderate') {
+          multiStepStages = 2;
+          summary.push('Text-only semantic riddle across 2 household objects');
+        } else {
+          multiStepStages = 3;
+          distractorSimilarity = 'similar';
+          summary.push('3-stage close-category semantic riddles (teacup vs kettle vs thermos)');
+        }
+        break;
+
+      case 'game-household-uses':
+        if (difficulty === 'Gentle') {
+          summary.push('1-to-1 daily need to object pairing with upfront hint');
+        } else if (difficulty === 'Moderate') {
+          summary.push('Connect 3 everyday objects to their matching routines');
+        } else {
+          multiStepStages = 2;
+          summary.push('Assemble 2-object helper kits while filtering distractors across 2 scenarios');
+        }
+        break;
+
+      case 'game-room-memory':
+        if (difficulty === 'Gentle') {
+          summary.push('Room Area clue auto-expanded', '2 calm location choices per item');
+        } else if (difficulty === 'Moderate') {
+          summary.push('3 location options with progressive clues on demand');
+        } else {
+          multiStepStages = 2;
+          requiresRecallWithoutRef = true;
+          summary.push('Optional study-then-recall photo cover across 2 room items');
+        }
+        break;
+
+      case 'game-shape-match':
+        if (difficulty === 'Gentle') {
+          summary.push('Previous shape kept visible alongside current card');
+        } else if (difficulty === 'Moderate') {
+          requiresRecallWithoutRef = true;
+          previewDurationMs = 1700;
+          summary.push('1-back working memory: previous shape gently hides behind memory veil');
+        } else {
+          requiresRecallWithoutRef = true;
+          ruleComplexity = 3;
+          summary.push('Dual-attribute match (shape AND color) from veiled 1-back memory');
+        }
+        break;
+
+      case 'game-alternating-taps':
+        if (difficulty === 'Gentle') {
+          summary.push('1-to-1 Left/Right alternation with highlighted active hand');
+        } else if (difficulty === 'Moderate') {
+          summary.push('Asymmetric rhythm pattern (L -> L -> R) with beat strip');
+        } else {
+          ruleComplexity = 3;
+          summary.push('3-zone rhythm coordination pattern (Left -> Center -> Right)');
+        }
+        break;
+
+      case 'game-target-catch':
+        if (difficulty === 'Gentle') {
+          summary.push('Large butterfly target with zero distractors');
+        } else if (difficulty === 'Moderate') {
+          summary.push('Selective catch: spot butterfly while ignoring drifting autumn leaves');
+        } else {
+          multiStepStages = 2;
+          summary.push('2-stage rule shift: butterflies then lotus blossoms amid leaf distractors');
+        }
+        break;
+
+      case 'game-mini-maze':
+        if (difficulty === 'Gentle') {
+          summary.push('3x3 open garden with dotted breadcrumb route guide');
+        } else if (difficulty === 'Moderate') {
+          summary.push('4x4 garden with peaceful pond obstacle and on-demand route hint');
+        } else {
+          multiStepStages = 2;
+          summary.push('4x4 multi-pond garden requiring key pickup before reaching home');
+        }
+        break;
+
+      case 'game-word-unscramble':
+        if (difficulty === 'Gentle') {
+          summary.push('4-letter words with First Letter Anchor badge and ring cue');
+        } else if (difficulty === 'Moderate') {
+          summary.push('5-letter words with on-demand definition clue');
+        } else {
+          summary.push('6-letter anagram with 1 calm decoy letter tile');
+        }
+        break;
+
+      case 'game-melody-recall':
+        if (difficulty === 'Gentle') {
+          summary.push('Visual note trail + color-coded musical bells');
+        } else if (difficulty === 'Moderate') {
+          summary.push('Pure audiovisual pitch echo without post-playback trail');
+        } else {
+          multiStepStages = 2;
+          summary.push('2-phrase call-and-response melody recall across 4 pitches');
+        }
+        break;
+
+      case 'game-math-sprint':
+        if (difficulty === 'Gentle') {
+          summary.push('Single-digit addition with visual counting dot helpers');
+        } else if (difficulty === 'Moderate') {
+          summary.push('Mixed addition & subtraction with 4 options and toggleable dot helper');
+        } else {
+          ruleComplexity = 3;
+          summary.push('Missing-operand equations (a + ? = total) with close number choices');
+        }
+        break;
+
+      default:
+        summary.push('Gentle comfort pacing');
+        break;
+    }
+
+    if (recoverySupport) {
+      summary.push('Extra visual clarity & supportive cues active from recent session feedback');
+    }
+
+    return {
+      mode,
+      modeLabel,
+      previewEnabled,
+      previewDurationMs,
+      initialRevealCount,
+      showFirstAnchor,
+      clueLevel,
+      distractorSimilarity,
+      ruleComplexity,
+      requiresRecallWithoutRef,
+      multiStepStages,
+      feedbackTone,
+      appliedMechanicsSummary: summary,
+    };
+  }
+
+  /**
+   * Resolve fine-grained mechanic-specific gameplay parameters for any game in GAME_CATALOGUE (all 21 IDs).
+   * Combines persisted per-game AdaptiveProfile level + fine tier + recent session metrics
+   * without abrupt mid-round jumps.
+   */
+  public static getAdaptedGameParameters(
+    patientId: string,
+    gameId: string,
+    difficultyOverride?: GameDifficulty,
+    rollingHistory?: GameSessionRecord[]
+  ): GameAdaptiveParameters {
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    const profile = this.getGameProfile(effectiveId, gameId);
+    const meta = this.getGameMetadata(effectiveId, gameId);
+
+    const activeDifficulty = difficultyOverride || profile.currentDifficulty || 'Gentle';
+    const activePacing = PACING_BY_DIFFICULTY[activeDifficulty];
+
+    // If caller passed a test difficulty override without existing game profile, align base tier cleanly
+    let tier =
+      difficultyOverride && difficultyOverride !== profile.currentDifficulty
+        ? BASE_TIER_BY_DIFFICULTY[difficultyOverride]
+        : meta.tier;
+
+    // Gentle contextual nudge from recent accuracy on this specific game (stay within difficulty bounds)
+    if (rollingHistory && rollingHistory.length > 0) {
+      const sameGameCompleted = rollingHistory
+        .filter((s) => s.gameId === gameId && s.completed && typeof s.accuracy === 'number')
+        .slice(0, 3);
+      if (sameGameCompleted.length >= 2) {
+        const avgAcc =
+          sameGameCompleted.reduce((sum, s) => sum + (s.accuracy || 0), 0) /
+          sameGameCompleted.length;
+        if (avgAcc < 0.65 && tier > 0) {
+          tier = Math.max(0, tier - 1);
+        }
+      }
+    }
+
+    const clampedTier = Math.max(0, Math.min(4, tier));
+    const overrideActive = Boolean(
+      difficultyOverride && difficultyOverride !== profile.currentDifficulty
+    );
+    const assistiveHintsEnabled =
+      activeDifficulty === 'Gentle' || (!overrideActive && meta.assistiveHintsEnabled);
+    const highClarityMode =
+      activeDifficulty === 'Gentle' || (!overrideActive && meta.highClarityMode);
+
+    // Base parameters per difficulty level, then tailored per game mechanic
+    let itemCount = activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 6;
+    let sequenceLength =
+      activeDifficulty === 'Gentle' ? 4 : activeDifficulty === 'Moderate' ? 5 : 6;
+    let choiceCount = activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 4;
+    let distractorCount =
+      activeDifficulty === 'Gentle' ? 4 : activeDifficulty === 'Moderate' ? 7 : 10;
+    let gridSize = activeDifficulty === 'Gentle' ? 3 : 4;
+    let memorizationDelayMs =
+      activeDifficulty === 'Gentle'
+        ? assistiveHintsEnabled
+          ? 1600
+          : 1300
+        : activeDifficulty === 'Moderate'
+        ? 1000
+        : 750;
+    let timeAllowanceMultiplier =
+      activeDifficulty === 'Gentle' ? 1.5 : activeDifficulty === 'Moderate' ? 1.15 : 1.0;
+
+    switch (gameId) {
+      case 'game-matching':
+      case 'game-objects-recall':
+      case 'game-spot-difference':
+      case 'game-symbol-matching':
+      case 'game-object-riddles':
+      case 'game-household-uses':
+        itemCount =
+          activeDifficulty === 'Gentle'
+            ? 3
+            : activeDifficulty === 'Moderate'
+            ? clampedTier >= 3
+              ? 5
+              : 4
+            : 6;
+        memorizationDelayMs =
+          activeDifficulty === 'Gentle' ? 1600 : activeDifficulty === 'Moderate' ? 1150 : 850;
+        break;
+
+      case 'game-daily-sequence':
+        sequenceLength =
+          activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 5;
+        itemCount = sequenceLength;
+        break;
+
+      case 'game-visual-search':
+        itemCount =
+          activeDifficulty === 'Gentle' ? 2 : activeDifficulty === 'Moderate' ? 3 : 4;
+        distractorCount =
+          activeDifficulty === 'Gentle'
+            ? clampedTier === 0
+              ? 4
+              : 6
+            : activeDifficulty === 'Moderate'
+            ? 9
+            : 12;
+        gridSize = itemCount + distractorCount;
+        break;
+
+      case 'game-pattern-completion':
+        sequenceLength =
+          activeDifficulty === 'Gentle' ? 4 : activeDifficulty === 'Moderate' ? 5 : 6;
+        choiceCount = activeDifficulty === 'Stimulating' ? 4 : 3;
+        break;
+
+      case 'game-word-garden':
+        itemCount =
+          activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 5;
+        choiceCount = activeDifficulty === 'Gentle' ? 3 : 4;
+        break;
+
+      case 'game-room-memory':
+        choiceCount = activeDifficulty === 'Gentle' ? 2 : 3;
+        break;
+
+      case 'game-loved-ones-cues':
+        choiceCount =
+          activeDifficulty === 'Gentle' ? 2 : activeDifficulty === 'Moderate' ? 3 : 4;
+        break;
+
+      case 'game-color-sequence':
+      case 'game-melody-sequence':
+        sequenceLength =
+          activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 5;
+        memorizationDelayMs =
+          activeDifficulty === 'Gentle' ? 1100 : activeDifficulty === 'Moderate' ? 850 : 650;
+        break;
+
+      case 'game-shape-match':
+        itemCount =
+          activeDifficulty === 'Gentle' ? 5 : activeDifficulty === 'Moderate' ? 7 : 9;
+        choiceCount = 2;
+        break;
+
+      case 'game-alternating-taps':
+        itemCount =
+          activeDifficulty === 'Gentle' ? 8 : activeDifficulty === 'Moderate' ? 12 : 16;
+        break;
+
+      case 'game-target-catch':
+        itemCount =
+          activeDifficulty === 'Gentle' ? 5 : activeDifficulty === 'Moderate' ? 7 : 10;
+        memorizationDelayMs =
+          activeDifficulty === 'Gentle' ? 2600 : activeDifficulty === 'Moderate' ? 1900 : 1400;
+        break;
+
+      case 'game-mini-maze':
+        gridSize = activeDifficulty === 'Gentle' ? 3 : 4;
+        distractorCount = activeDifficulty === 'Stimulating' ? 1 : 0;
+        break;
+
+      case 'game-word-unscramble':
+        sequenceLength =
+          activeDifficulty === 'Gentle' ? 4 : activeDifficulty === 'Moderate' ? 5 : 6;
+        itemCount = sequenceLength;
+        break;
+
+      case 'game-melody-recall':
+        sequenceLength =
+          activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 5;
+        memorizationDelayMs =
+          activeDifficulty === 'Gentle' ? 950 : activeDifficulty === 'Moderate' ? 720 : 550;
+        break;
+
+      case 'game-math-sprint':
+        itemCount =
+          activeDifficulty === 'Gentle' ? 4 : activeDifficulty === 'Moderate' ? 5 : 6;
+        choiceCount = activeDifficulty === 'Gentle' ? 3 : 4;
+        break;
+
+      default:
+        break;
+    }
+
+    const mechanics = this.buildMechanicProfileForGame(
+      gameId,
+      activeDifficulty,
+      clampedTier,
+      {
+        ...meta,
+        assistiveHintsEnabled,
+        highClarityMode,
+      }
+    );
+
+    return {
+      gameId,
+      difficulty: activeDifficulty,
+      pacing: activePacing,
+      tier: clampedTier,
+      itemCount,
+      sequenceLength,
+      choiceCount,
+      distractorCount,
+      gridSize,
+      memorizationDelayMs,
+      timeAllowanceMultiplier,
+      assistiveHintsEnabled,
+      highClarityMode,
+      rationale: profile.adaptationRationale,
+      mechanics,
+    };
+  }
+
+  /**
+   * Patient-progress-based PER-GAME adaptive evaluation engine with configurable thresholds,
+   * incomplete/interrupted neutrality, single-poor-session protection, hint reliance awareness,
+   * reversal cooldown hysteresis, and full audit output for Caregiver & Doctor dashboards.
+   */
+  public static evaluateGameSession(
+    patientId: string,
+    metrics: SessionEvaluationMetrics,
+    rollingHistory: GameSessionRecord[] = [],
+    config: AdaptiveDifficultyConfig = DEFAULT_ADAPTIVE_CONFIG
+  ): AdaptiveSessionEvaluationOutcome {
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    const gameId = metrics.gameId || 'game-matching';
+    const current = this.getGameProfile(effectiveId, gameId);
+    const meta = this.getGameMetadata(effectiveId, gameId);
+    const normalizedAccuracy = this.resolveNormalizedAccuracy(metrics);
+    const completionStatus: CompletionStatus = metrics.isInterrupted
+      ? 'interrupted'
+      : metrics.completionStatus
+      ? metrics.completionStatus
+      : metrics.completed
+      ? 'completed'
+      : 'incomplete';
+
+    // Deduplication guard: identical sessionId must never be evaluated twice
+    if (metrics.sessionId) {
+      const alreadyEvaluated =
+        current.lastEvaluatedSessionId === metrics.sessionId ||
+        (current.evaluatedSessionIds && current.evaluatedSessionIds.includes(metrics.sessionId));
+      if (alreadyEvaluated) {
+        return {
+          profile: current,
+          metadata: meta,
+          adaptedParams: this.getAdaptedGameParameters(effectiveId, gameId, undefined, rollingHistory),
+          difficultyBefore: current.currentDifficulty,
+          difficultyAfter: current.currentDifficulty,
+          difficultyAdjustment: 'unchanged',
+          adjustmentReason: current.adaptationRationale,
+          completionStatus,
+          normalizedAccuracy,
+        };
+      }
+    }
+
+    const sessionId =
+      metrics.sessionId || `sess_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const nextEvaluatedSessionIds = Array.from(
+      new Set([sessionId, ...(current.evaluatedSessionIds || [])])
+    ).slice(0, 30);
+
+    const { wantsEasier, wantsChallenge, wantsBreak } = this.parseFeedbackSignals(
+      metrics.patientFeedback
+    );
+    const hintsUsed = metrics.hintsUsedCount ?? 0;
+    const mistakesCount =
+      metrics.mistakesCount ?? metrics.incorrectAnswers ?? 0;
+
+    const difficultyBefore = metrics.difficultyAtPlay || current.currentDifficulty;
+    let nextDifficulty: GameDifficulty = current.currentDifficulty;
+    let nextPacing: GamePacing = PACING_BY_DIFFICULTY[nextDifficulty];
+    let nextComfortableCount = current.consecutiveComfortableSessions;
+    let nextStruggleCount = current.consecutiveStruggleSessions;
+    let nextTier = meta.tier;
+    let nextReversalCooldown = meta.reversalCooldownRemaining;
+    let nextAssistiveHints = meta.assistiveHintsEnabled;
+    let nextHighClarity = meta.highClarityMode;
+    let adjustment: DifficultyAdjustmentDirection = 'unchanged';
+    let rationale = current.adaptationRationale;
+
+    // 1. Explicit patient comfort request always takes gentle priority
+    if (wantsEasier) {
+      nextDifficulty = this.stepDifficultyDown(current.currentDifficulty);
+      nextPacing = PACING_BY_DIFFICULTY[nextDifficulty];
+      nextComfortableCount = 0;
+      nextStruggleCount = current.consecutiveStruggleSessions + 1;
+      nextTier = Math.max(0, BASE_TIER_BY_DIFFICULTY[nextDifficulty] - 1);
+      nextAssistiveHints = true;
+      nextHighClarity = true;
+      if (nextDifficulty !== current.currentDifficulty) {
+        adjustment = 'decreased';
+        nextReversalCooldown = config.cooldownSessionsAfterAdjustment;
+        rationale = `Patient asked for an easier pace — gently adjusted to ${nextDifficulty} with supportive hints.`;
+      } else {
+        nextReversalCooldown = config.cooldownSessionsAfterAdjustment;
+        rationale =
+          'Staying in Gentle comfort mode with extra visual clarity and reassuring hints available.';
+      }
+    } else if (!metrics.completed || completionStatus !== 'completed') {
+      // 2. Incomplete / interrupted session rule: NEVER penalize or treat as cognitive struggle!
+      // Preserve consecutive counts safely and keep difficulty unchanged.
+      rationale =
+        completionStatus === 'interrupted'
+          ? 'Session interrupted — your current comfort level stays steady without any penalty.'
+          : 'Paused before finishing — your comfortable pace is saved and ready whenever you return.';
+    } else {
+      // 3. Completed session evaluation
+      const accuracyMeetsComfort =
+        normalizedAccuracy === undefined || normalizedAccuracy >= config.comfortAccuracyMin;
+      const mistakesWithinComfort = mistakesCount <= config.maxComfortMistakes;
+      const frequentHintsUsed = hintsUsed > config.maxComfortHints;
+      const explicitStruggleSignals =
+        (normalizedAccuracy !== undefined && normalizedAccuracy < config.struggleAccuracyMax) ||
+        mistakesCount >= config.struggleMistakesMin;
+
+      if (explicitStruggleSignals) {
+        nextStruggleCount += 1;
+        nextComfortableCount = 0;
+        nextAssistiveHints = true;
+        nextHighClarity = true;
+
+        // Single poor session protection: do NOT drop difficulty harshly after 1 tough round
+        if (nextStruggleCount >= config.sessionsToDecrease) {
+          const stepped = this.stepDifficultyDown(current.currentDifficulty);
+          if (stepped !== current.currentDifficulty) {
+            nextDifficulty = stepped;
+            nextPacing = PACING_BY_DIFFICULTY[nextDifficulty];
+            nextTier = BASE_TIER_BY_DIFFICULTY[nextDifficulty];
+            nextStruggleCount = 0;
+            nextReversalCooldown = config.cooldownSessionsAfterAdjustment;
+            adjustment = 'decreased';
+            rationale = `Consistent extra effort noticed across ${config.sessionsToDecrease} sessions — gently stepping to ${nextDifficulty} with clearer cues.`;
+          } else {
+            nextTier = 0;
+            rationale =
+              'Keeping Gentle mode extra supportive with slower pacing and clear helpful cues.';
+          }
+        } else {
+          // Stay at current difficulty for now, gently lower sub-tier/enable hints for next round
+          nextTier = Math.max(0, nextTier - 1);
+          rationale = `Took a little extra time on this round — keeping ${current.currentDifficulty} steady while adding gentler hints for next time.`;
+        }
+      } else if (frequentHintsUsed) {
+        // Frequent hint reliance prevents premature step-up without punitive downgrade
+        nextStruggleCount = 0;
+        nextAssistiveHints = true;
+        nextHighClarity = true;
+        rationale = `Completed smoothly with ${hintsUsed} helpful hints — keeping ${current.currentDifficulty} steady with supportive cues.`;
+      } else if (accuracyMeetsComfort && mistakesWithinComfort && !wantsBreak) {
+        nextStruggleCount = 0;
+
+        if (nextReversalCooldown > 0) {
+          nextReversalCooldown -= 1;
+          rationale = `Settling comfortably at ${current.currentDifficulty} after recent adjustment before considering further progression.`;
+        } else {
+          nextComfortableCount += 1;
+
+          // Filter rolling history specifically for this gameId so different games remain independent
+          const recentGameSessions = rollingHistory
+            .filter((s) => s.gameId === gameId && s.id !== sessionId)
+            .slice(0, 3);
+          const hasRecentStruggle = recentGameSessions.some(
+            (s) =>
+              s.completed &&
+              ((typeof s.accuracy === 'number' && s.accuracy < config.struggleAccuracyMax) ||
+                (typeof s.mistakesCount === 'number' && s.mistakesCount >= config.struggleMistakesMin))
+          );
+
+          if (
+            nextComfortableCount >= config.sessionsToIncrease &&
+            !hasRecentStruggle &&
+            current.currentDifficulty !== 'Stimulating'
+          ) {
+            nextDifficulty = this.stepDifficultyUp(current.currentDifficulty);
+            nextPacing = PACING_BY_DIFFICULTY[nextDifficulty];
+            nextComfortableCount = 0;
+            nextTier = BASE_TIER_BY_DIFFICULTY[nextDifficulty];
+            nextAssistiveHints = false;
+            nextHighClarity = false;
+            adjustment = 'increased';
+            rationale = wantsChallenge
+              ? `Patient feedback and ${config.sessionsToIncrease} smooth sessions observed — gently progressing to ${nextDifficulty}.`
+              : `Completed ${config.sessionsToIncrease} comfortable sessions smoothly — gently stepping up to ${nextDifficulty}.`;
+          } else if (current.currentDifficulty === 'Stimulating') {
+            nextTier = 4;
+            nextAssistiveHints = false;
+            rationale = 'Maintaining confident rhythm at Stimulating pace.';
+          } else {
+            // Subtle positive tier refinement inside current level before full difficulty step-up
+            if (current.currentDifficulty === 'Gentle') nextTier = 1;
+            if (current.currentDifficulty === 'Moderate' && nextComfortableCount >= 2) {
+              nextTier = 3;
+            }
+            rationale = wantsChallenge
+              ? `Comfortable session recorded (${nextComfortableCount}/${config.sessionsToIncrease} toward gradual progression). Noted interest in more challenge.`
+              : `Comfortable session recorded (${nextComfortableCount}/${config.sessionsToIncrease} toward gentle progression).`;
+          }
+        }
+      } else {
+        // Mixed/moderate completed performance (e.g. ~60-79% accuracy or 2 mistakes): hold steady calmly
+        nextStruggleCount = 0;
+        if (normalizedAccuracy !== undefined && normalizedAccuracy < 0.7) {
+          nextAssistiveHints = true;
+          nextHighClarity = true;
+        }
+        rationale = `Balanced session completed — maintaining ${current.currentDifficulty} pace comfortably.`;
+      }
+    }
+
+    const nextMeta: AdaptiveGameMetadata = {
+      gameId,
+      tier: Math.max(0, Math.min(4, nextTier)),
+      reversalCooldownRemaining: Math.max(0, nextReversalCooldown),
+      assistiveHintsEnabled: nextAssistiveHints,
+      highClarityMode: nextHighClarity,
+      recentAdjustments: [],
+    };
+    const nextMechanics = this.buildMechanicProfileForGame(
+      gameId,
+      nextDifficulty,
+      nextMeta.tier,
+      nextMeta
+    );
+
+    const nowIso = new Date().toISOString();
+    const adjustmentRecord: AdaptiveAdjustmentRecord = {
+      sessionId,
+      gameId,
+      gameTitle: metrics.gameTitle || gameId,
+      timestamp: nowIso,
+      difficultyBefore,
+      difficultyAfter: nextDifficulty,
+      adjustment,
+      reason: rationale,
+      accuracyPercent:
+        normalizedAccuracy !== undefined ? Math.round(normalizedAccuracy * 100) : undefined,
+      hintsUsed,
+      completionStatus,
+      mechanicMode: nextMechanics.mode,
+      appliedMechanics: nextMechanics.appliedMechanicsSummary,
+    };
+
+    nextMeta.recentAdjustments = [adjustmentRecord, ...meta.recentAdjustments].slice(0, 20);
+    this.saveGameMetadata(effectiveId, gameId, nextMeta);
+
+    const isGuest = isGuestPatient(effectiveId);
+    const online = this.isOnline();
+    const initialSyncStatus: AdaptiveSyncStatus = isGuest
+      ? 'local-only'
+      : !online
+      ? 'offline-pending'
+      : 'syncing';
+
+    const updatedProfile: AdaptiveProfile = {
+      patientId: effectiveId,
+      currentDifficulty: nextDifficulty,
+      pacing: nextPacing,
+      consecutiveComfortableSessions: nextComfortableCount,
+      consecutiveStruggleSessions: nextStruggleCount,
+      lastSessionEvaluated: nowIso,
+      lastEvaluatedSessionId: sessionId,
+      evaluatedSessionIds: nextEvaluatedSessionIds,
+      syncStatus: initialSyncStatus,
+      adaptationRationale: rationale,
+      updatedAt: nowIso,
+    };
+
+    const cacheKey = this.getGameCacheKey(effectiveId, gameId);
+    this.inMemoryGameProfiles[cacheKey] = updatedProfile;
+    this.safeSetItem(
+      this.getGameProfileStorageKey(effectiveId, gameId),
+      JSON.stringify(updatedProfile)
+    );
+
+    if (!isGuest) {
+      if (!online) {
+        this.safeSetItem(
+          this.getPendingGameSyncKey(effectiveId, gameId),
+          JSON.stringify(updatedProfile)
+        );
+      } else if (isFirebaseConfigured) {
+        const profileRef = doc(
+          db,
+          'users',
+          effectiveId,
+          'adaptiveProfiles',
+          this.getGameDocId(gameId)
+        );
+        const sanitized = this.sanitizeForFirestore({
+          ...updatedProfile,
+          syncStatus: 'synced',
+        });
+        setDoc(profileRef, sanitized, { merge: true })
+          .then(() => {
+            this.safeRemoveItem(this.getPendingGameSyncKey(effectiveId, gameId));
+            const synced: AdaptiveProfile = { ...updatedProfile, syncStatus: 'synced' };
+            this.inMemoryGameProfiles[cacheKey] = synced;
+            this.safeSetItem(
+              this.getGameProfileStorageKey(effectiveId, gameId),
+              JSON.stringify(synced)
+            );
+          })
+          .catch((err) => {
+            console.warn(`[AdaptiveDifficultyService] Async game save failed (${gameId}):`, err);
+            const failed: AdaptiveProfile = { ...updatedProfile, syncStatus: 'sync-failed' };
+            this.inMemoryGameProfiles[cacheKey] = failed;
+            this.safeSetItem(
+              this.getGameProfileStorageKey(effectiveId, gameId),
+              JSON.stringify(failed)
+            );
+            this.safeSetItem(
+              this.getPendingGameSyncKey(effectiveId, gameId),
+              JSON.stringify(failed)
+            );
+          });
+      }
+    }
+
+    const adaptedParams = this.getAdaptedGameParameters(
+      effectiveId,
+      gameId,
+      nextDifficulty,
+      rollingHistory
+    );
+
+    return {
+      profile: updatedProfile,
+      metadata: nextMeta,
+      adaptedParams,
+      difficultyBefore,
+      difficultyAfter: nextDifficulty,
+      difficultyAdjustment: adjustment,
+      adjustmentReason: rationale,
+      completionStatus,
+      normalizedAccuracy,
+    };
+  }
+
+  /**
+   * Build per-game progression summaries across all recorded sessions for Caregiver & Doctor dashboards.
+   */
+  public static buildPerGameSummaries(
+    patientId: string,
+    sessions: GameSessionRecord[],
+    catalogLookup: Record<string, { title: string; category: GameSessionRecord['category'] }> = {}
+  ): GameProgressSummary[] {
+    const effectiveId = getEffectivePatientId({ uid: patientId });
+    const grouped: Record<string, GameSessionRecord[]> = {};
+
+    for (const s of sessions) {
+      if (!s.gameId) continue;
+      if (!grouped[s.gameId]) grouped[s.gameId] = [];
+      grouped[s.gameId].push(s);
+    }
+
+    return Object.entries(grouped)
+      .map(([gameId, gameSessions]) => {
+        const sorted = [...gameSessions].sort((a, b) => {
+          const da = `${a.date || ''} ${a.completedAt || ''}`;
+          const dbStr = `${b.date || ''} ${b.completedAt || ''}`;
+          return dbStr.localeCompare(da);
+        });
+
+        const latest = sorted[0];
+        const profile = this.getGameProfile(effectiveId, gameId);
+        const meta = this.getGameMetadata(effectiveId, gameId);
+        const completed = sorted.filter((s) => s.completed);
+        const incomplete = sorted.filter((s) => !s.completed);
+
+        const accuracies = completed
+          .map((s) =>
+            typeof s.accuracy === 'number'
+              ? Math.round(s.accuracy * 100)
+              : typeof s.score === 'number'
+              ? Math.round(s.score)
+              : null
+          )
+          .filter((v): v is number => v !== null);
+
+        const scores = completed
+          .map((s) => (typeof s.score === 'number' ? s.score : null))
+          .filter((v): v is number => v !== null);
+
+        const totalHintsUsed = sorted.reduce((sum, s) => sum + (s.hintsUsed || 0), 0);
+
+        const currentDifficulty: GameDifficulty =
+          profile.evaluatedSessionIds && profile.evaluatedSessionIds.length > 0
+            ? profile.currentDifficulty
+            : latest?.difficultyAfter || profile.currentDifficulty || latest?.difficulty || 'Gentle';
+
+        let recentTrend: GameProgressSummary['recentTrend'] = 'steady';
+        if (sorted.some((s) => s.difficultyAdjustment === 'increased')) {
+          recentTrend = 'improving';
+        } else if (
+          sorted.slice(0, 2).some((s) => s.difficultyAdjustment === 'decreased') ||
+          profile.consecutiveStruggleSessions >= 1
+        ) {
+          recentTrend = 'needs-gentle-support';
+        } else if (sorted.length === 0) {
+          recentTrend = 'new';
+        }
+
+        const adjustmentSource = sorted.find(
+          (s) => s.difficultyBefore || s.difficultyAfter || s.adjustmentReason
+        );
+        const lastAdjustment: AdaptiveAdjustmentRecord | undefined =
+          meta.recentAdjustments.length > 0
+            ? meta.recentAdjustments[0]
+            : adjustmentSource
+            ? {
+                sessionId: adjustmentSource.id,
+                gameId,
+                gameTitle: adjustmentSource.gameTitle || catalogLookup[gameId]?.title || gameId,
+                timestamp: adjustmentSource.date,
+                difficultyBefore: adjustmentSource.difficultyBefore || adjustmentSource.difficulty,
+                difficultyAfter:
+                  adjustmentSource.difficultyAfter || adjustmentSource.difficulty,
+                adjustment: adjustmentSource.difficultyAdjustment || 'unchanged',
+                reason:
+                  adjustmentSource.adjustmentReason ||
+                  `Completed at ${adjustmentSource.difficulty} pace`,
+                accuracyPercent:
+                  typeof adjustmentSource.accuracy === 'number'
+                    ? Math.round(adjustmentSource.accuracy * 100)
+                    : undefined,
+                hintsUsed: adjustmentSource.hintsUsed || 0,
+                completionStatus:
+                  adjustmentSource.completionStatus ||
+                  (adjustmentSource.completed ? 'completed' : 'incomplete'),
+                mechanicMode: adjustmentSource.mechanicMode,
+                appliedMechanics: adjustmentSource.appliedMechanics,
+              }
+            : undefined;
+
+        const computedMechanics = this.buildMechanicProfileForGame(
+          gameId,
+          currentDifficulty,
+          meta.tier,
+          meta
+        );
+        const activeMechanics =
+          lastAdjustment?.appliedMechanics ||
+          computedMechanics.appliedMechanicsSummary;
+
+        return {
+          gameId,
+          gameTitle: latest?.gameTitle || catalogLookup[gameId]?.title || gameId,
+          category: latest?.category || catalogLookup[gameId]?.category || 'memory',
+          currentDifficulty,
+          currentTier: meta.tier,
+          currentMechanicMode:
+            lastAdjustment?.mechanicMode || computedMechanics.mode,
+          appliedMechanics: activeMechanics,
+          totalSessions: sorted.length,
+          completedSessions: completed.length,
+          incompleteSessions: incomplete.length,
+          averageAccuracyPercent:
+            accuracies.length > 0
+              ? Math.round(accuracies.reduce((a, b) => a + b, 0) / accuracies.length)
+              : null,
+          averageScore:
+            scores.length > 0
+              ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+              : null,
+          totalHintsUsed,
+          lastPlayedDate: latest?.date,
+          recentTrend,
+          lastAdjustment,
+        };
+      })
+      .sort((a, b) => (b.lastPlayedDate || '').localeCompare(a.lastPlayedDate || ''));
+  }
+
+  /**
+   * Core multi-session rolling evaluation algorithm (global aggregate fallback profile).
+   * Preserves existing Milestone 4 / 4.2 contracts cleanly.
    */
   public static evaluateSession(
     patientId: string,
@@ -375,8 +1856,6 @@ export class AdaptiveDifficultyService {
     const effectiveId = getEffectivePatientId({ uid: patientId });
     const current = this.getProfile(effectiveId);
 
-    // 1. UNIQUE SESSION DEDUPLICATION GUARD:
-    // Repeated evaluation of the exact same session ID must NEVER count twice!
     if (metrics.sessionId) {
       const alreadyEvaluated =
         current.lastEvaluatedSessionId === metrics.sessionId ||
@@ -387,32 +1866,16 @@ export class AdaptiveDifficultyService {
       }
     }
 
-    // Generate or track session ID
-    const sessionId = metrics.sessionId || `sess_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const sessionId =
+      metrics.sessionId || `sess_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const nextEvaluatedSessionIds = Array.from(
       new Set([sessionId, ...(current.evaluatedSessionIds || [])])
     ).slice(0, 30);
 
-    // Identify feedback sentiment
-    const feedback = (metrics.patientFeedback || '').toLowerCase();
-    const wantsEasier =
-      feedback.includes('easier') ||
-      feedback.includes('tricky') ||
-      feedback.includes('difficult') ||
-      feedback.includes('too hard') ||
-      feedback.includes('need help') ||
-      feedback.includes("don't like");
+    const { wantsEasier, wantsChallenge, wantsBreak } = this.parseFeedbackSignals(
+      metrics.patientFeedback
+    );
 
-    const wantsChallenge =
-      feedback.includes('more challenge') ||
-      feedback.includes('too easy');
-
-    const wantsBreak =
-      feedback.includes('want a break') ||
-      feedback.includes('pause') ||
-      feedback.includes("don't like");
-
-    // Incomplete or abandoned sessions can NEVER count as comfortable
     const feltComfortable =
       metrics.completed &&
       !wantsEasier &&
@@ -436,7 +1899,6 @@ export class AdaptiveDifficultyService {
       nextStruggleCount += 1;
       nextComfortableCount = 0;
 
-      // Relax difficulty immediately to Gentle
       if (current.currentDifficulty === 'Stimulating') {
         nextDifficulty = 'Moderate';
         nextPacing = 'balanced';
@@ -450,12 +1912,10 @@ export class AdaptiveDifficultyService {
       nextComfortableCount += 1;
       nextStruggleCount = 0;
 
-      // Check rolling history (last 3-5 sessions)
       const recentSessions = rollingHistory.slice(0, 4);
-      const allRecentCompleted = recentSessions.length === 0 || recentSessions.every((s) => s.completed);
+      const allRecentCompleted =
+        recentSessions.length === 0 || recentSessions.every((s) => s.completed);
 
-      // Require at least 3 distinct consecutive completed comfortable sessions across rolling history.
-      // Patient feedback ("too easy" / "more challenge") informs rationale but NEVER bypasses the 3-session safeguard.
       if (nextComfortableCount >= 3 && allRecentCompleted) {
         if (current.currentDifficulty === 'Gentle') {
           nextDifficulty = 'Moderate';
@@ -463,14 +1923,14 @@ export class AdaptiveDifficultyService {
           rationale = wantsChallenge
             ? 'Patient feedback and 3 comfortable sessions observed. Stepping gently to Moderate.'
             : 'You have enjoyed 3 peaceful sessions comfortably! Stepping gently to Moderate.';
-          nextComfortableCount = 0; // Reset progression counter after transition
+          nextComfortableCount = 0;
         } else if (current.currentDifficulty === 'Moderate') {
           nextDifficulty = 'Stimulating';
           nextPacing = 'agile';
           rationale = wantsChallenge
             ? 'Patient feedback and 3 comfortable sessions observed. Gently offering Stimulating exploration.'
             : 'Consistently comfortable sessions observed across 3 activities. Gently offering Stimulating exploration.';
-          nextComfortableCount = 0; // Reset progression counter after transition
+          nextComfortableCount = 0;
         } else {
           rationale = 'Maintaining comfortable rhythm at your current level.';
         }
@@ -480,7 +1940,6 @@ export class AdaptiveDifficultyService {
           : `Comfortable session recorded (${nextComfortableCount}/3 toward gradual progression).`;
       }
     } else {
-      // Neutral session (e.g. paused or exploring)
       rationale = 'Maintained current soothing pace.';
     }
 
@@ -503,10 +1962,9 @@ export class AdaptiveDifficultyService {
       evaluatedSessionIds: nextEvaluatedSessionIds,
       syncStatus: initialSyncStatus,
       adaptationRationale: rationale,
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
     };
 
-    // Save synchronously locally
     this.inMemoryProfiles[effectiveId] = updatedProfile;
     this.safeSetItem(this.getProfileKey(effectiveId), JSON.stringify(updatedProfile));
     this.safeSetItem(`saksham_game_difficulty_pref_${effectiveId}`, nextDifficulty);
@@ -521,7 +1979,6 @@ export class AdaptiveDifficultyService {
       return updatedProfile;
     }
 
-    // Save to Firestore asynchronously
     if (isFirebaseConfigured) {
       const profileRef = doc(db, 'users', effectiveId, 'adaptiveProfiles', 'mindGames');
       const sanitized = this.sanitizeForFirestore({ ...updatedProfile, syncStatus: 'synced' });
@@ -530,7 +1987,7 @@ export class AdaptiveDifficultyService {
           this.safeRemoveItem(this.getPendingSyncKey(effectiveId));
           const syncedProfile: AdaptiveProfile = {
             ...updatedProfile,
-            syncStatus: 'synced'
+            syncStatus: 'synced',
           };
           this.inMemoryProfiles[effectiveId] = syncedProfile;
           this.safeSetItem(this.getProfileKey(effectiveId), JSON.stringify(syncedProfile));
@@ -539,7 +1996,7 @@ export class AdaptiveDifficultyService {
           console.warn('[AdaptiveDifficultyService] Async cloud save failed:', err);
           const failedProfile: AdaptiveProfile = {
             ...updatedProfile,
-            syncStatus: 'sync-failed'
+            syncStatus: 'sync-failed',
           };
           this.inMemoryProfiles[effectiveId] = failedProfile;
           this.safeSetItem(this.getProfileKey(effectiveId), JSON.stringify(failedProfile));
@@ -551,18 +2008,29 @@ export class AdaptiveDifficultyService {
   }
 
   /**
-   * Purge in-memory cached profile without wiping patient's offline sync queues.
+   * Purge in-memory cached profiles without wiping patient's offline sync queues.
    */
   public static clearMemoryCache(patientId: string): void {
     const effectiveId = getEffectivePatientId({ uid: patientId });
     delete this.inMemoryProfiles[effectiveId];
+    for (const key of Object.keys(this.inMemoryGameProfiles)) {
+      if (key.startsWith(`${effectiveId}::`)) {
+        delete this.inMemoryGameProfiles[key];
+      }
+    }
+    for (const key of Object.keys(this.inMemoryGameMeta)) {
+      if (key.startsWith(`${effectiveId}::`)) {
+        delete this.inMemoryGameMeta[key];
+      }
+    }
   }
 
   /**
-   * Reset profile (used for patient testing or preference reset)
+   * Reset all adaptive profiles for a patient
    */
   public static resetProfile(patientId: string): AdaptiveProfile {
     const effectiveId = getEffectivePatientId({ uid: patientId });
+    this.clearMemoryCache(effectiveId);
     const def = this.getDefaultProfile(effectiveId);
     this.inMemoryProfiles[effectiveId] = def;
     const key = this.getProfileKey(effectiveId);
@@ -570,6 +2038,25 @@ export class AdaptiveDifficultyService {
     this.safeSetItem(`saksham_game_difficulty_pref_${effectiveId}`, def.currentDifficulty);
     this.safeSetItem(`saksham_game_pacing_${effectiveId}`, def.pacing);
     this.safeRemoveItem(this.getPendingSyncKey(effectiveId));
+
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const toDelete: string[] = [];
+        const profPrefix = `saksham_adaptive_profile_${effectiveId}__`;
+        const metaPrefix = `saksham_adaptive_meta_${effectiveId}__`;
+        const pendPrefix = `saksham_pending_game_adaptive_sync_${effectiveId}__`;
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (k && (k.startsWith(profPrefix) || k.startsWith(metaPrefix) || k.startsWith(pendPrefix))) {
+            toDelete.push(k);
+          }
+        }
+        toDelete.forEach((k) => window.localStorage.removeItem(k));
+      }
+    } catch {
+      // Storage unavailable
+    }
+
     return def;
   }
 }

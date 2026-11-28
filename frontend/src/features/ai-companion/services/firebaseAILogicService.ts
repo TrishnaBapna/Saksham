@@ -20,6 +20,11 @@ import app, {
   isAppCheckConfigured,
   getAppCheckInstance,
 } from '../../../services/firebase.js';
+import {
+  LiveTemporalContext,
+  getLiveTemporalContext,
+  formatTemporalPromptBlock,
+} from '../../../utils/temporalContext.js';
 
 export type CloudGeminiBlockedReason =
   | 'FIREBASE_NOT_CONFIGURED'
@@ -51,6 +56,7 @@ export interface ScopedAshaCloudContext {
   recentGameFeedback?: string;
   familyContextSummary?: string;
   locationSharingStatus?: 'enabled' | 'paused' | 'not_requested';
+  temporal?: LiveTemporalContext;
 }
 
 export interface CloudGeminiResult {
@@ -81,6 +87,27 @@ export interface MultimodalDiagnosticResult {
   blockedReason?: CloudGeminiBlockedReason;
   errorMessage?: string;
 }
+
+export interface MultilingualAudioTranscriptionResult {
+  ok: boolean;
+  transcript?: string;
+  detectedLanguages?: string[];
+  primaryDetectedLanguage?: string;
+  isCodeSwitched?: boolean;
+  modelUsed: string;
+  latencyMs: number;
+  blockedReason?: CloudGeminiBlockedReason | 'EMPTY_AUDIO' | 'AUDIO_TOO_LARGE' | 'AUDIO_UNSUPPORTED';
+  errorMessage?: string;
+}
+
+export interface LiveStreamingEvaluationResult {
+  supportedBySDK: boolean;
+  enabledInProduction: boolean;
+  selectedStrategy: 'continuous_capture_stop_and_send' | 'live_bidirectional_websocket';
+  reason: string;
+}
+
+const MAX_INLINE_AUDIO_BYTES = 18 * 1024 * 1024; // Keep well below Gemini 20MB inlineData payload limit
 
 const DEFAULT_FIREBASE_AI_MODEL =
   ((typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AI_MODEL) || 'gemini-3.5-flash-lite').trim() ||
@@ -260,6 +287,7 @@ export class FirebaseAILogicService {
     scopedContext?: ScopedAshaCloudContext
   ): string {
     const langLabel = LANGUAGE_NAMES[targetLanguage] || 'English';
+    const temporal = scopedContext?.temporal || getLiveTemporalContext(targetLanguage);
     const ctxLines: string[] = [];
     if (scopedContext) {
       if (typeof scopedContext.routinesCount === 'number') {
@@ -286,7 +314,9 @@ export class FirebaseAILogicService {
 
     return [
       'You are Asha, a calm, respectful, warm elder-care companion for neuro-care and cognitive support in the Saksham app.',
-      `Target response language guidance: respond naturally in the language the user wrote in (supporting English, Hindi, Marathi, Bengali, Tamil, Telugu, Kannada, and natural code-switching). If ambiguous, prefer ${langLabel}.`,
+      `MANDATORY OUTPUT LANGUAGE: Respond completely in ${langLabel} (language code: ${targetLanguage}), including any routine titles, suggestions, or gentle reminders. Even if internal context hints look English, express every word warmly and naturally in ${langLabel}.`,
+      `UNIVERSAL MULTILINGUAL & CODE-SWITCHING UNDERSTANDING: Indian elders freely speak English, Hindi, Marathi, Bengali, Tamil, Telugu, Kannada, OR mix 2-3 languages in the same sentence (e.g., hi+en, mr+en, kn+en, hi+mr+en, in native Indic scripts or Romanized words). Always understand spoken queries across ALL seven languages seamlessly without requiring the patient to match the interface language. Keep replying warmly in ${langLabel} (${targetLanguage}) UNLESS the patient explicitly asks you to switch response languages (for example "reply in Hindi" or "मराठीत बोला").`,
+      formatTemporalPromptBlock(temporal),
       'Guidelines:',
       '- Keep answers concise (1 to 3 gentle sentences), reassuring, clear, and dignified (never infantilizing or overly technical).',
       '- Strictly use ONLY the sanitized context below. Never invent family members, appointments, medications, diagnoses, GPS locations, or claim an action was saved unless confirmed by the app.',
@@ -559,6 +589,275 @@ export class FirebaseAILogicService {
             'Verify visually in the browser across desktop and mobile viewports.',
           ]),
         },
+      };
+    } catch (err: any) {
+      const classified = this.classifyError(err);
+      if (
+        classified.reason === 'SERVICE_DISABLED' ||
+        classified.reason === 'PERMISSION_DENIED'
+      ) {
+        this.runtimeBlockedReason = classified.reason;
+        this.lastRuntimeErrorMessage = classified.message;
+      }
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: classified.reason,
+        errorMessage: classified.message,
+      };
+    }
+  }
+
+  /**
+   * Returns best supported browser MediaRecorder audio MIME type compatible with Gemini inlineData.
+   */
+  public static getSupportedAudioRecorderMimeType(): string {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+      return '';
+    }
+    const candidates = [
+      'audio/webm;codecs=opus',
+      'audio/webm',
+      'audio/mp4',
+      'audio/ogg;codecs=opus',
+      'audio/ogg',
+    ];
+    for (const mime of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) {
+          return mime;
+        }
+      } catch {
+        // Ignore browser-specific codec probe errors
+      }
+    }
+    return '';
+  }
+
+  /**
+   * Encodes an audio Blob cleanly to raw Base64 (without data URL header) for Firebase AI Logic inlineData.
+   */
+  public static async audioBlobToBase64(blob: Blob): Promise<string> {
+    if (!blob || blob.size === 0) return '';
+    if (typeof blob.arrayBuffer === 'function') {
+      const buf = await blob.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(binary);
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const commaIdx = res.indexOf(',');
+        resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+      };
+      reader.onerror = () => reject(reader.error || new Error('Failed to encode audio clip'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  public static evaluateLiveStreamingCapability(): LiveStreamingEvaluationResult {
+    return {
+      supportedBySDK: true, // @firebase/ai exports beta getLiveGenerativeModel (LiveSession WebSocket)
+      enabledInProduction: false,
+      selectedStrategy: 'continuous_capture_stop_and_send',
+      reason:
+        'Selected Spark-Free compatible generateContent inlineData audio transcription on Stop & Send using configured gemini-3.5-flash-lite. @firebase/ai LiveGenerativeModel (@beta bidirectional WebSocket) uses real-time PCM streaming and turn-taking that would interrupt cognitive pauses and requires Live-API-specific models/quotas.',
+    };
+  }
+
+  /**
+   * Transcribes universal single-language or genuinely mixed-language (code-switched) spoken audio
+   * using Gemini multimodal inlineData via Firebase AI Logic (Spark Free quota-protected).
+   * Supported languages: English, Hindi, Marathi, Bengali, Tamil, Telugu, Kannada,
+   * and any 2-way or 3-way code-switching (hi+en, mr+en, kn+en, hi+mr+en, etc.).
+   */
+  public static async transcribeMultilingualAudio(params: {
+    base64AudioData: string;
+    mimeType: string;
+    preferredLanguages?: string[];
+    activeLanguage?: string;
+  }): Promise<MultilingualAudioTranscriptionResult> {
+    const startTime = Date.now();
+    const status = this.getStatus();
+
+    const cleanBase64 = String(params.base64AudioData || '').replace(/\s+/g, '').trim();
+    const cleanMime = String(params.mimeType || '').split(';')[0].trim().toLowerCase();
+
+    if (!cleanBase64) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'EMPTY_AUDIO',
+        errorMessage: 'No audio was captured. Please tap and speak gently.',
+      };
+    }
+
+    if (
+      !cleanMime.startsWith('audio/') ||
+      cleanMime.length <= 'audio/'.length ||
+      cleanBase64.length % 4 === 1 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanBase64)
+    ) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'AUDIO_UNSUPPORTED',
+        errorMessage: `Malformed or unsupported audio payload (${cleanMime || 'unknown'}).`,
+      };
+    }
+
+    const estimatedBytes = Math.floor((cleanBase64.length * 3) / 4);
+    if (estimatedBytes > MAX_INLINE_AUDIO_BYTES) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'AUDIO_TOO_LARGE',
+        errorMessage: 'This audio recording is too long for single-step AI transcription. Please send shorter turns.',
+      };
+    }
+
+    if (!status.canDispatchCloudGemini) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: status.blockedReason || 'PERMISSION_DENIED',
+        errorMessage: status.statusMessage,
+      };
+    }
+
+    if (!this.canMakeCloudRequest()) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'RATE_LIMITED',
+        errorMessage: 'Client request rate guard (12 RPM) paused this audio transcription to protect free-tier quota.',
+      };
+    }
+
+    const ai = this.getAIInstance();
+    if (!ai) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'FIREBASE_NOT_CONFIGURED',
+        errorMessage: 'Firebase AI Logic instance could not be initialized.',
+      };
+    }
+
+    this.requestTimestamps.push(Date.now());
+
+    const systemInstruction = [
+      'You are a universal multilingual speech transcription engine for Saksham NeuroCare in India.',
+      'Your ONLY task is verbatim speech-to-text transcription and automatic spoken-language detection from the patient audio.',
+      'Supported spoken languages and code-switching combinations:',
+      '- English (en), Hindi (hi), Marathi (mr), Bengali (bn), Tamil (ta), Telugu (te), Kannada (kn)',
+      '- Any 2-way or 3-way mixed-language / code-switched speech inside the same utterance (hi+en, mr+en, bn+en, ta+en, te+en, kn+en, hi+mr+en, etc.).',
+      'STRICT RULES:',
+      '1. Detect the spoken language(s) strictly from the audio itself. The user interface display language NEVER restricts what language the patient is speaking.',
+      '2. Transcribe verbatim in the actual spoken languages using original native scripts (Devanagari for Hindi/Marathi, Bengali for Bengali, Tamil for Tamil, Telugu for Telugu, Kannada for Kannada, and Latin script for English words).',
+      '3. NEVER translate spoken Hindi/Marathi/Kannada/Bengali/Tamil/Telugu into English (or vice versa). Preserve code-switched sentences verbatim.',
+      '4. NEVER invent, guess, or hallucinate words if the audio is silent, faint background noise, or unintelligible: return {"transcript": "", "detectedLanguages": [], "isCodeSwitched": false}.',
+      '5. Output ONLY valid JSON matching: {"transcript": string, "detectedLanguages": string[], "primaryDetectedLanguage": string, "isCodeSwitched": boolean} using ISO codes from ["en","hi","mr","bn","ta","te","kn"].',
+    ].join('\n');
+
+    try {
+      const model = getGenerativeModel(ai, {
+        model: status.modelName,
+        systemInstruction,
+        generationConfig: {
+          temperature: 0.1,
+          maxOutputTokens: 512,
+          responseMimeType: 'application/json',
+        },
+      });
+
+      const parts: Part[] = [
+        {
+          text: 'Transcribe the attached audio verbatim across any of English (en), Hindi (hi), Marathi (mr), Bengali (bn), Tamil (ta), Telugu (te), Kannada (kn), or mixed code-switched speech. Do not restrict to the UI language and do not translate. Return JSON only.',
+        },
+        {
+          inlineData: {
+            mimeType: cleanMime,
+            data: cleanBase64,
+          },
+        },
+      ];
+
+      const result = await model.generateContent(parts);
+      const rawText = result?.response?.text?.()?.trim() || '';
+      if (!rawText) {
+        return {
+          ok: false,
+          modelUsed: status.modelName,
+          latencyMs: Date.now() - startTime,
+          blockedReason: 'NETWORK_ERROR',
+          errorMessage: 'Firebase AI Logic returned an empty transcription response.',
+        };
+      }
+
+      const cleaned = rawText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+
+      let transcript = '';
+      let detectedLanguages: string[] = [];
+      let primaryDetectedLanguage: string | undefined;
+      let isCodeSwitched = false;
+
+      try {
+        const parsed = JSON.parse(cleaned);
+        transcript = String(parsed?.transcript || '').trim();
+        detectedLanguages = Array.isArray(parsed?.detectedLanguages)
+          ? Array.from(
+              new Set(
+                parsed.detectedLanguages
+                  .map((x: unknown) => String(x).trim().toLowerCase().split(/[-_]/)[0])
+                  .filter(Boolean)
+              )
+            )
+          : [];
+        const rawPrimary = String(parsed?.primaryDetectedLanguage || detectedLanguages[0] || '')
+          .trim()
+          .toLowerCase()
+          .split(/[-_]/)[0];
+        primaryDetectedLanguage = rawPrimary || undefined;
+        isCodeSwitched = Boolean(parsed?.isCodeSwitched) || detectedLanguages.length > 1;
+      } catch {
+        // Malformed non-JSON output must fail closed rather than risking guessed text
+        return {
+          ok: false,
+          modelUsed: status.modelName,
+          latencyMs: Date.now() - startTime,
+          blockedReason: 'NETWORK_ERROR',
+          errorMessage: 'Audio transcription returned an unreadable response format. Please retry or use Browser Fallback.',
+        };
+      }
+
+      this.runtimeBlockedReason = null;
+      this.lastRuntimeErrorMessage = null;
+
+      return {
+        ok: true,
+        transcript,
+        detectedLanguages,
+        primaryDetectedLanguage,
+        isCodeSwitched,
+        modelUsed: `${status.modelName} (Firebase AI Logic Audio)`,
+        latencyMs: Date.now() - startTime,
       };
     } catch (err: any) {
       const classified = this.classifyError(err);

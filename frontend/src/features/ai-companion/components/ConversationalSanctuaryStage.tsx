@@ -16,6 +16,7 @@ import { AshaInteractiveCompanion2D } from './AshaInteractiveCompanion2D.js';
 import { SpeechService } from '../../../services/speechService.js';
 import { MultilingualVoicePipeline, TIER_1_WEB_SPEECH_LANGUAGES } from '../../../services/multilingualVoicePipeline.js';
 import { queryAICompanion } from '../../../services/aiService.js';
+import { getLiveTemporalContext } from '../../../utils/temporalContext.js';
 import { PatientContextService, PatientContext } from '../../../services/patientContextService.js';
 import { getEffectivePatientId, subscribeToDataChanges } from '../../auth/services/identityService.js';
 import { RoutineService } from '../../routines/services/routineService.js';
@@ -25,11 +26,11 @@ import { AshaRemoteAdapter } from '../services/ashaRemoteAdapter.js';
 import { ItemMemoryModal } from '../../item-memory/components/ItemMemoryModal.js';
 import { LovedOnesVisualRecallModal } from '../../lovedOnes/components/LovedOnesVisualRecallModal.js';
 import { AshaRuntimeStatusBadge } from './AshaRuntimeStatusBadge.js';
+import { ContinuousVoiceRecorderPanel } from './ContinuousVoiceRecorderPanel.js';
+import { useContinuousVoiceRecorder } from '../hooks/useContinuousVoiceRecorder.js';
 import { ChatMessage, WhitelistedAction, RoutineItem } from '../../../types/index.js';
 import {
   Send,
-  Mic,
-  MicOff,
   Sparkles,
   CalendarCheck,
   Volume2,
@@ -735,13 +736,10 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
   const reducedMotion = simpleMode;
 
   const [inputText, setInputText] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [interimTranscript, setInterimTranscript] = useState('');
-  const [isVoiceReviewing, setIsVoiceReviewing] = useState(false);
-  const [reviewCountdown, setReviewCountdown] = useState<number | null>(null);
-  const reviewTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [hasSentVoiceTurn, setHasSentVoiceTurn] = useState(false);
+  const speakingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef<boolean>(true);
   const [isLoading, setIsLoading] = useState(false);
-  const [micNotice, setMicNotice] = useState<string | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
   const [viewMode, setViewMode] = useState<'canvas' | 'avatar'>('canvas');
   const [showCaregiverModal, setShowCaregiverModal] = useState<boolean>(false);
@@ -774,10 +772,6 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
     setSelectedModel(ConversationalAIService.getModel());
   }, []);
 
-  // Honest speech recognition capability detection
-  const isSpeechSupported = SpeechService.isSpeechRecognitionSupported();
-
-  const stopListeningRef = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Reactive Patient Context & Suggestions
@@ -797,47 +791,119 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
   }, [currentUser]);
 
   // Quick suggestion chips customized with patient data
+  const pickSanctuaryQuery = (lang: string, map: Record<string, string>) => map[lang] || map.en;
   const firstLovedOne = patientContext?.lovedOnes?.sampleMembers?.[0]?.name;
   const suggestions = [
-    { label: t('ai.suggestion_what_can_i_do'), query: 'Explain what I can do here' },
-    { label: ui.suggestGlasses, query: 'Where are my glasses?' },
-    { label: ui.suggestWho, query: 'Who is this person?' },
-    { label: t('ai.suggestion_schedule'), query: 'What should I do at 11 AM?' },
-    { label: t('ai.suggestion_play_game'), query: 'I want to play a game' },
+    {
+      label: t('ai.suggestion_what_can_i_do'),
+      query: pickSanctuaryQuery(language, {
+        en: 'Explain what I can do here',
+        hi: 'यहाँ मैं क्या कर सकती हूँ?',
+        mr: 'मी इथे काय करू शकते?',
+        bn: 'আমি এখানে কী করতে পারি?',
+        ta: 'நான் இங்கே என்ன செய்யலாம்?',
+        te: 'నేను ఇక్కడ ఏమి చేయగలను?',
+        kn: 'ನಾನು ಇಲ್ಲಿ ಏನು ಮಾಡಬಹುದು?',
+      }),
+    },
+    { label: ui.suggestGlasses, query: ui.suggestGlasses },
+    { label: ui.suggestWho, query: ui.suggestWho },
+    {
+      label: t('ai.suggestion_schedule'),
+      query: pickSanctuaryQuery(language, {
+        en: 'What should I do at 11 AM?',
+        hi: 'सुबह 11 बजे मुझे क्या करना चाहिए?',
+        mr: 'सकाळी 11 वाजता मी काय करावे?',
+        bn: 'সকাল ১১টায় আমার কী করা উচিত?',
+        ta: 'காலை 11 மணிக்கு நான் என்ன செய்ய வேண்டும்?',
+        te: 'ఉదయం 11 గంటలకు నేను ఏమి చేయాలి?',
+        kn: 'ಬೆಳಿಗ್ಗೆ 11 ಗಂಟೆಗೆ ನಾನು ಏನು ಮಾಡಬೇಕು?',
+      }),
+    },
+    {
+      label: t('ai.suggestion_play_game'),
+      query: pickSanctuaryQuery(language, {
+        en: 'I want to play a game',
+        hi: 'मैं एक खेल खेलना चाहती हूँ',
+        mr: 'मला एक खेळ खेळायचा आहे',
+        bn: 'আমি একটি খেলা খেলতে চাই',
+        ta: 'நான் ஒரு விளையாட்டு விளையாட விரும்புகிறேன்',
+        te: 'నేను ఒక ఆట ఆడాలనుకుంటున్నాను',
+        kn: 'ನಾನು ಒಂದು ಆಟ ಆಡಲು ಬಯಸುತ್ತೇನೆ',
+      }),
+    },
     {
       label: firstLovedOne
         ? t('ai.suggestion_who_is', { name: firstLovedOne })
         : t('ai.suggestion_see_family'),
-      query: firstLovedOne ? `Who is ${firstLovedOne}?` : 'I want to see my family',
+      query: firstLovedOne
+        ? pickSanctuaryQuery(language, {
+            en: `Who is ${firstLovedOne}?`,
+            hi: `${firstLovedOne} कौन हैं?`,
+            mr: `${firstLovedOne} कोण आहेत?`,
+            bn: `${firstLovedOne} কে?`,
+            ta: `${firstLovedOne} யார்?`,
+            te: `${firstLovedOne} ఎవరు?`,
+            kn: `${firstLovedOne} ಯಾರು?`,
+          })
+        : pickSanctuaryQuery(language, {
+            en: 'I want to see my family',
+            hi: 'मैं अपने परिवार को देखना चाहती हूँ',
+            mr: 'मला माझे कुटुंब पहायचे आहे',
+            bn: 'আমি আমার পরিবারকে দেখতে চাই',
+            ta: 'நான் என் குடும்பத்தைப் பார்க்க விரும்புகிறேன்',
+            te: 'నేను నా కుటుంబాన్ని చూడాలనుకుంటున్నాను',
+            kn: 'ನಾನು ನನ್ನ ಕುಟುಂಬವನ್ನು ನೋಡಲು ಬಯಸುತ್ತೇನೆ',
+          }),
     },
   ];
 
-  // Initial welcome message from Asha
-  const [messages, setMessages] = useState<ChatMessage[]>([
+  const justNowLabel =
+    t('sanctuary.just_now') !== 'sanctuary.just_now'
+      ? t('sanctuary.just_now')
+      : pickSanctuaryQuery(language, {
+          en: 'Just now',
+          hi: 'अभी',
+          mr: 'आत्ताच',
+          bn: 'এইমাত্র',
+          ta: 'இப்போது',
+          te: 'ఇప్పుడే',
+          kn: 'ಇದೀಗ',
+        });
+
+  const buildTemporalWelcome = useCallback(() => {
+    const intro = t('sanctuary.greeting_intro');
+    const temporal = getLiveTemporalContext(effectiveSpeakLang);
+    if (intro.toLowerCase().includes(temporal.appropriateGreeting.toLowerCase())) {
+      return intro;
+    }
+    return `${temporal.appropriateGreeting}! ${intro}`;
+  }, [t, effectiveSpeakLang]);
+
+  // Initial welcome message from Asha anchored to live time of day
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
       id: 'sanctuary-welcome-01',
       sender: 'ai',
-      text: t('sanctuary.greeting_intro'),
-      timestamp: 'Just now',
+      text: buildTemporalWelcome(),
+      timestamp: justNowLabel,
     },
   ]);
 
-  // Update initial message on language switch
+  // Update welcome greeting dynamically on language switch even after chatting
   useEffect(() => {
-    setMessages((prev) => {
-      if (prev.length === 1 && prev[0].id === 'sanctuary-welcome-01') {
-        return [
-          {
-            id: 'sanctuary-welcome-01',
-            sender: 'ai',
-            text: t('sanctuary.greeting_intro'),
-            timestamp: 'Just now',
-          },
-        ];
-      }
-      return prev;
-    });
-  }, [language, effectiveName, t]);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === 'sanctuary-welcome-01'
+          ? {
+              ...m,
+              text: buildTemporalWelcome(),
+              timestamp: justNowLabel,
+            }
+          : m
+      )
+    );
+  }, [language, effectiveName, t, justNowLabel, buildTemporalWelcome]);
 
   // Optional demo scenario hook for visual verification & documentation captures
   useEffect(() => {
@@ -852,7 +918,7 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
           triggerEmotion(parsed.expression);
         }
         if (parsed.isListening) {
-          setIsListening(true);
+          triggerEmotion('listening');
         }
       }
     } catch {
@@ -860,8 +926,9 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
     }
   }, []);
 
-  // Clean up listening on unmount
+  // Clean up timers and event listeners on unmount
   useEffect(() => {
+    mountedRef.current = true;
     const handleOpenItemMemory = (e: any) => {
       if (e?.detail?.itemId) {
         setSelectedMemoryItemId(e.detail.itemId);
@@ -876,11 +943,11 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
     window.addEventListener('saksham:open-photo-recall', handleOpenVisualRecall);
 
     return () => {
+      mountedRef.current = false;
+      if (speakingTimeoutRef.current) clearTimeout(speakingTimeoutRef.current);
       window.removeEventListener('saksham:open-item-memory', handleOpenItemMemory);
       window.removeEventListener('saksham:open-photo-recall', handleOpenVisualRecall);
-      if (stopListeningRef.current) {
-        stopListeningRef.current();
-      }
+      SpeechService.abortListening();
       SpeechService.cancelSpeech();
     };
   }, []);
@@ -970,16 +1037,17 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
     );
     triggerEmotion(execRes.success ? 'done_completed' : 'reassuring', 3000);
     const speech =
-      language === 'hi'
+      (execRes.speechByLang && (execRes.speechByLang[effectiveSpeakLang] || execRes.speechByLang[language])) ||
+      (language === 'hi'
         ? execRes.speechHi
         : language === 'en' || !execRes.success
         ? execRes.speechEn
-        : ui.confirmSavedFallback;
+        : ui.confirmSavedFallback);
     const confirmMsg: ChatMessage = {
       id: `ai-confirm-${Date.now()}`,
       sender: 'ai',
       text: speech,
-      timestamp: 'Just now',
+      timestamp: justNowLabel,
       responseSource: 'DETERMINISTIC_HANDLER',
     };
     setMessages((prev) => [...prev, confirmMsg]);
@@ -1006,20 +1074,42 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
     }
   };
 
-  const handleSendMessage = async (textToSend?: string) => {
-    const query = (textToSend || inputText).trim();
+  const handleSendMessageRef = useRef<
+    (textToSend?: string, options?: { fromVoice?: boolean }) => Promise<void>
+  >(async () => {});
+
+  const voiceRecorder = useContinuousVoiceRecorder({
+    language: effectiveSpeakLang,
+    spokenInputLanguages,
+    onSubmitTranscript: async (transcript) => {
+      await handleSendMessageRef.current(transcript, { fromVoice: true });
+    },
+  });
+
+  const handleSendMessage = async (
+    textToSend?: string,
+    options?: { fromVoice?: boolean }
+  ) => {
+    const query = (textToSend ?? inputText).trim();
     if (!query) return;
 
-    setMicNotice(null);
+    // Pause active continuous voice recording cleanly if user submits a quick tap chip
+    if (!options?.fromVoice && voiceRecorder.status === 'recording') {
+      voiceRecorder.pauseRecording();
+    }
+
+    const userMsgId = `user-${Date.now()}`;
     const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
+      id: userMsgId,
       sender: 'user',
       text: query,
       timestamp: 'Just now',
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    setInputText('');
+    if (!options?.fromVoice) {
+      setInputText('');
+    }
     setIsLoading(true);
     triggerEmotion('thinking', 0);
 
@@ -1064,6 +1154,9 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
       };
 
       setMessages((prev) => [...prev, aiMsg]);
+      if (options?.fromVoice) {
+        setHasSentVoiceTurn(true);
+      }
       triggerEmotion(response.characterState || 'explaining', 4000);
       setLastSpokenSpeech(responseSpeech);
       setIsSpeakingActive(true);
@@ -1079,7 +1172,13 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
 
       const speakLang = response.metadata?.conversationalLanguageSwitchedTo || effectiveSpeakLang;
 
-      if (shouldAutoSpeak) {
+      // Never interrupt if user is actively recording or paused during typed/chip send;
+      // always allow speaking after an explicit voice Stop & Send turn completes.
+      const recorderActiveWithoutVoiceSubmit =
+        !options?.fromVoice &&
+        (voiceRecorder.status === 'recording' || voiceRecorder.status === 'paused');
+
+      if (shouldAutoSpeak && !recorderActiveWithoutVoiceSubmit) {
         SpeechService.speak(
           responseSpeech,
           () => {
@@ -1093,18 +1192,24 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
           speakLang
         );
       } else {
-        setTimeout(() => setIsSpeakingActive(false), Math.min(4500, responseSpeech.length * 80));
+        if (speakingTimeoutRef.current) clearTimeout(speakingTimeoutRef.current);
+        speakingTimeoutRef.current = setTimeout(() => {
+          speakingTimeoutRef.current = null;
+          setIsSpeakingActive(false);
+        }, Math.min(2500, Math.max(300, responseSpeech.length * 40)));
       }
 
       // Execute routine creation if requested
       if (response.newRoutine) {
         const effectiveId = getEffectivePatientId(currentUser);
+        const rawPeriod = getLiveTemporalContext(speakLang).timeOfDay;
+        const routinePeriod = (rawPeriod === 'night' ? 'evening' : rawPeriod) as 'morning' | 'afternoon' | 'evening';
         RoutineService.addRoutine(effectiveId, {
           id: `routine-${Date.now()}`,
           title: response.newRoutine.title,
           scheduledTime: response.newRoutine.scheduledTime,
           category: (response.newRoutine.category as any) || 'wellness',
-          period: 'afternoon',
+          period: routinePeriod,
           isCompleted: false,
           enableAssistedRecall: true,
           streakCount: 0,
@@ -1120,88 +1225,33 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
           }, 1200);
         }
       }
-    } catch {
+    } catch (err) {
       triggerEmotion('reassuring', 3000);
+      if (options?.fromVoice) {
+        // Roll back tentative bubble so retry never duplicates message and preserves transcript
+        setMessages((prev) => prev.filter((m) => m.id !== userMsgId));
+        throw err;
+      }
     } finally {
       refreshAiStatus();
       setIsLoading(false);
     }
   };
+  handleSendMessageRef.current = handleSendMessage;
 
-  const handleImmediateVoiceSend = () => {
-    if (reviewTimerRef.current) clearTimeout(reviewTimerRef.current);
-    setIsVoiceReviewing(false);
-    setReviewCountdown(null);
-    handleSendMessage(inputText);
-  };
-
-  const handleCancelVoiceReview = () => {
-    if (reviewTimerRef.current) clearTimeout(reviewTimerRef.current);
-    setIsVoiceReviewing(false);
-    setReviewCountdown(null);
-    setInputText('');
-    setInterimTranscript('');
-  };
-
-  const toggleVoiceInput = () => {
-    if (isListening) {
-      if (stopListeningRef.current) {
-        stopListeningRef.current();
-        stopListeningRef.current = null;
-      }
-      MultilingualVoicePipeline.stopMicrophone();
-      setIsListening(false);
-      setInterimTranscript('');
-      triggerEmotion('neutral');
-    } else {
-      setMicNotice(null);
-      setInterimTranscript('');
-      setIsVoiceReviewing(false);
-      setIsListening(true);
+  // Keep Asha's visual expression synchronized with continuous voice recording state
+  const prevRecorderStatusRef = useRef(voiceRecorder.status);
+  useEffect(() => {
+    const prev = prevRecorderStatusRef.current;
+    prevRecorderStatusRef.current = voiceRecorder.status;
+    if (voiceRecorder.status === 'recording' && prev !== 'recording') {
       triggerEmotion('listening', 0);
-      SpeechService.cancelSpeech();
-
-      const targetLang = spokenInputLanguages?.[0] || language;
-      stopListeningRef.current = MultilingualVoicePipeline.startListening(
-        targetLang,
-        (result) => {
-          setIsListening(false);
-          setInterimTranscript('');
-          if (result.success && result.transcript) {
-            setInputText(result.transcript);
-            setIsVoiceReviewing(true);
-            setReviewCountdown(2);
-            if (reviewTimerRef.current) clearTimeout(reviewTimerRef.current);
-            reviewTimerRef.current = setTimeout(() => {
-              setIsVoiceReviewing(false);
-              setReviewCountdown(null);
-              handleSendMessage(result.transcript);
-            }, 2500);
-          } else if (result.error) {
-            triggerEmotion('neutral');
-            setMicNotice(result.error);
-            setTimeout(() => setMicNotice(null), 6000);
-          }
-        },
-        (error) => {
-          console.warn('Voice input error:', error);
-          setIsListening(false);
-          setInterimTranscript('');
-          triggerEmotion('neutral');
-          setMicNotice(error);
-          setTimeout(() => setMicNotice(null), 6000);
-        },
-        () => {
-          setIsListening(false);
-          setInterimTranscript('');
-        },
-        spokenInputLanguages,
-        (interim) => {
-          setInterimTranscript(interim);
-        }
-      );
+    } else if (voiceRecorder.status === 'paused' && prev === 'recording') {
+      triggerEmotion('neutral');
+    } else if (voiceRecorder.status === 'idle' && prev === 'recording') {
+      triggerEmotion('neutral');
     }
-  };
+  }, [voiceRecorder.status, triggerEmotion]);
 
   // Streamlined Contextual Memory Actions (Cognitive Patient-Centric)
   const quickActions = [
@@ -1252,8 +1302,30 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
           {
             id: 'quick-settings',
             icon: Settings,
-            title: t('sanctuary.action_settings') || 'Settings & Profile',
-            desc: t('sanctuary.action_settings_desc') || 'Care preferences and navigation mode',
+            title:
+              t('sanctuary.action_settings') !== 'sanctuary.action_settings'
+                ? t('sanctuary.action_settings')
+                : pickSanctuaryQuery(language, {
+                    en: 'Settings & Profile',
+                    hi: 'सेटिंग्स और प्रोफ़ाइल',
+                    mr: 'सेटिंग्ज आणि प्रोफाइल',
+                    bn: 'সেটিংস ও প্রোফাইল',
+                    ta: 'அமைப்புகள் & சுயவிவரம்',
+                    te: 'సెట్టింగ్‌లు & ప్రొఫైల్',
+                    kn: 'ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಮತ್ತು ಪ್ರೊಫೈಲ್',
+                  }),
+            desc:
+              t('sanctuary.action_settings_desc') !== 'sanctuary.action_settings_desc'
+                ? t('sanctuary.action_settings_desc')
+                : pickSanctuaryQuery(language, {
+                    en: 'Care preferences and navigation mode',
+                    hi: 'देखभाल प्राथमिकताएँ और नेविगेशन मोड',
+                    mr: 'काळजी प्राधान्ये आणि नेव्हिगेशन मोड',
+                    bn: 'যত্নের পছন্দ ও নেভিগেশন মোড',
+                    ta: 'பராமரிப்பு விருப்பங்கள் & வழிசெலுத்தல் முறை',
+                    te: 'సంరక్షణ ప్రాధాన్యతలు మరియు నావిగేషన్ మోడ్',
+                    kn: 'ಆರೈಕೆ ಆದ್ಯತೆಗಳು ಮತ್ತು ನ್ಯಾವಿగేಷನ್ ಮೋಡ್',
+                  }),
             color: 'bg-slate-100 text-slate-900 border-slate-300',
             badgeColor: 'bg-slate-700 text-white',
             onClick: () => {
@@ -1273,18 +1345,18 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
           : 'bg-gradient-to-br from-lavender-100 via-purple-50 to-pink-50/40 text-slate-900 border-purple-200/90'
       } ${className}`}
       dir={isRTL ? 'rtl' : 'ltr'}
-      aria-label="Saksham Conversational Sanctuary"
+      aria-label={ui.companionHeading}
     >
       {/* Sanctuary Top Bar: Branding & Ambient Controls */}
-      <div className="flex items-center justify-between pb-4 border-b border-purple-200/60 mb-5">
-        <div className="flex items-center space-x-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-purple-200/60 mb-5">
+        <div className="flex items-center space-x-2 min-w-0">
           <Sparkles className="w-5 h-5 text-purple-600 shrink-0" />
-          <div>
-            <div className="flex items-center space-x-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-extrabold text-base md:text-lg text-slate-900 font-heading">
                 {ui.companionHeading}
               </span>
-              <span className="sr-only">Saksham AI Companion</span>
+              <span className="sr-only">{ui.companionHeading}</span>
               <span className="text-[11px] font-bold px-2.5 py-0.5 bg-purple-100 text-purple-800 rounded-full border border-purple-200">
                 {ui.ashaName}
               </span>
@@ -1333,23 +1405,51 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
 
               <span
                 data-testid="voice-pipeline-badge"
+                data-speech-mode={voiceRecorder.speechMode}
+                data-recognition-lang={voiceRecorder.activeRecognitionLang}
                 className={`text-[10px] md:text-[11px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 shadow-2xs ${
-                  localBridgeActive
+                  voiceRecorder.speechMode === 'multilingual'
+                    ? voiceRecorder.multilingualAvailable
+                      ? 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                      : 'bg-amber-50 text-amber-800 border-amber-300'
+                    : localBridgeActive
                     ? 'bg-amber-50 text-amber-800 border-amber-300'
                     : TIER_1_WEB_SPEECH_LANGUAGES.includes(language)
                     ? 'bg-blue-50 text-blue-800 border-blue-300'
                     : 'bg-slate-100 text-slate-700 border-slate-300'
                 }`}
                 title={
-                  localBridgeActive
+                  voiceRecorder.speechMode === 'multilingual'
+                    ? voiceRecorder.strings.modeMultilingualLabel
+                    : localBridgeActive
                     ? ui.devBridgeSim
                     : TIER_1_WEB_SPEECH_LANGUAGES.includes(language)
-                    ? `${ui.webSpeech} (${language.toUpperCase()})`
+                    ? `${voiceRecorder.strings.modeSelectedLabel} (${voiceRecorder.activeRecognitionLang})`
                     : `${ui.textTouchLabel} (${language.toUpperCase()})`
                 }
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${localBridgeActive ? 'bg-amber-500 animate-pulse' : TIER_1_WEB_SPEECH_LANGUAGES.includes(language) ? 'bg-blue-500' : 'bg-slate-400'}`} />
-                <span>{localBridgeActive ? ui.devBridgeSim : TIER_1_WEB_SPEECH_LANGUAGES.includes(language) ? `${ui.webSpeech} (${language.toUpperCase()})` : `${ui.textTouchLabel} (${language.toUpperCase()})`}</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    voiceRecorder.speechMode === 'multilingual'
+                      ? voiceRecorder.multilingualAvailable
+                        ? 'bg-indigo-500'
+                        : 'bg-amber-500'
+                      : localBridgeActive
+                      ? 'bg-amber-500 animate-pulse'
+                      : TIER_1_WEB_SPEECH_LANGUAGES.includes(language)
+                      ? 'bg-blue-500'
+                      : 'bg-slate-400'
+                  }`}
+                />
+                <span>
+                  {voiceRecorder.speechMode === 'multilingual'
+                    ? voiceRecorder.strings.modeMultilingualLabel
+                    : localBridgeActive
+                    ? ui.devBridgeSim
+                    : TIER_1_WEB_SPEECH_LANGUAGES.includes(language)
+                    ? `${voiceRecorder.strings.modeSelectedLabel} (${voiceRecorder.activeRecognitionLang})`
+                    : `${ui.textTouchLabel} (${language.toUpperCase()})`}
+                </span>
               </span>
             </div>
           </div>
@@ -1442,6 +1542,15 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
                   externalExpression={expression}
                   speechText={lastSpokenSpeech}
                   isSpeaking={isSpeakingActive}
+                  language={effectiveSpeakLang}
+                  speakAudio={false}
+                  sanctuaryStatusLabels={{
+                    badgeName: ui.ashaName,
+                    speaking: t('ai.speaking_gently') !== 'ai.speaking_gently' ? t('ai.speaking_gently') : ui.ashaName,
+                    idle: t('ai.calm_ready') !== 'ai.calm_ready' ? t('ai.calm_ready') : ui.tapInteract,
+                    tapTitle: ui.tapInteract,
+                    ariaLabel: ui.companionHeading,
+                  }}
                   reducedMotion={reducedMotion}
                   highContrast={highContrast}
                   onTap={() => triggerEmotion('greeting', 3500)}
@@ -1684,46 +1793,16 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
               )}
             </div>
 
-            {/* Conversation Input Area: Accessible Text & Real Speech Detection */}
-            <div className="space-y-2">
-              {/* Active Speech Interim Recognition Banner */}
-              {isListening && interimTranscript && (
-                <div data-testid="interim-voice-pill" className="flex items-center space-x-2 text-xs text-purple-700 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-xl font-medium animate-in fade-in">
-                  <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse" />
-                  <span>{t('voice.hearing', { transcript: interimTranscript }) || `Asha is hearing: "${interimTranscript}"`}</span>
-                </div>
-              )}
-
-              {/* Voice Review / Transparent Confirmation Banner */}
-              {isVoiceReviewing && inputText && (
-                <div data-testid="voice-review-banner" className="bg-purple-50 border border-purple-200 rounded-2xl p-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-purple-900 shadow-xs animate-in fade-in">
-                  <div className="flex items-center space-x-2 w-full sm:w-auto">
-                    <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
-                    <span>
-                      {t('voice.heard_label')} <strong className="font-bold">"{inputText}"</strong>
-                      {reviewCountdown !== null && <span className="text-purple-600 font-normal"> {t('voice.sending_in', { count: reviewCountdown })}</span>}
-                    </span>
-                  </div>
-                  <div className="flex items-center space-x-2 shrink-0 self-end sm:self-auto">
-                    <button
-                      type="button"
-                      data-testid="voice-review-send-btn"
-                      onClick={handleImmediateVoiceSend}
-                      className="px-3 py-1 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg shadow-2xs transition cursor-pointer"
-                    >
-                      {t('voice.send_now')}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="voice-review-cancel-btn"
-                      onClick={handleCancelVoiceReview}
-                      className="px-3 py-1 bg-white hover:bg-purple-100 text-purple-800 border border-purple-300 font-medium rounded-lg transition cursor-pointer"
-                    >
-                      {t('voice.cancel')}
-                    </button>
-                  </div>
-                </div>
-              )}
+            {/* Conversation Input Area: Accessible Continuous Voice Recorder & Optional Typing */}
+            <div className="space-y-3">
+              <ContinuousVoiceRecorderPanel
+                recorder={voiceRecorder}
+                highContrast={highContrast}
+                reducedMotion={reducedMotion}
+                isBusySending={isLoading}
+                hasSentTurnBefore={hasSentVoiceTurn}
+                unsupportedMicLabel={t('sanctuary.mic_unsupported')}
+              />
 
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
@@ -1732,14 +1811,17 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
                     type="text"
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-                    placeholder={isListening ? (interimTranscript || t('ai.voice_start')) : t('sanctuary.input_placeholder')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !voiceRecorder.isActive && !isLoading) {
+                        e.preventDefault();
+                        handleSendMessage();
+                      }
+                    }}
+                    placeholder={t('sanctuary.input_placeholder')}
                     aria-label={t('sanctuary.input_placeholder')}
                     className={`w-full py-3.5 pl-4 pr-11 rounded-2xl border text-sm md:text-base font-medium focus:outline-none transition shadow-inner ${
                       highContrast
                         ? 'bg-black text-white border-2 border-amber-400 focus:ring-2 focus:ring-amber-300'
-                        : isListening
-                        ? 'bg-white border-purple-500 ring-2 ring-purple-300 placeholder-purple-700 font-bold'
                         : 'bg-white border-purple-200 focus:border-purple-600 focus:ring-2 focus:ring-purple-200'
                     }`}
                   />
@@ -1747,7 +1829,8 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
                     <button
                       type="button"
                       onClick={() => handleSendMessage()}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 text-purple-600 hover:text-purple-800 transition cursor-pointer min-w-[36px] min-h-[36px] flex items-center justify-center"
+                      disabled={isLoading}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 text-purple-600 hover:text-purple-800 transition cursor-pointer min-w-[36px] min-h-[36px] flex items-center justify-center disabled:opacity-50"
                       title={t('sanctuary.send')}
                       aria-label={t('sanctuary.send')}
                     >
@@ -1755,47 +1838,7 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
                     </button>
                   )}
                 </div>
-
-                {/* Microphone Button with Honest Capability Feedback */}
-                <button
-                  type="button"
-                  onClick={toggleVoiceInput}
-                  className={`flex-shrink-0 flex items-center justify-center p-3.5 rounded-2xl transition-all cursor-pointer min-w-[50px] min-h-[50px] shadow-sm ${
-                    !isSpeechSupported
-                      ? 'bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300'
-                      : isListening
-                      ? 'bg-rose-500 text-white animate-pulse ring-4 ring-rose-200'
-                      : 'bg-purple-600 hover:bg-purple-700 text-white'
-                  }`}
-                  title={
-                    !isSpeechSupported
-                      ? t('sanctuary.mic_unsupported')
-                      : isListening
-                      ? t('ai.voice_start')
-                      : t('ai.voice_stop')
-                  }
-                  aria-label={
-                    !isSpeechSupported
-                      ? t('sanctuary.mic_unsupported')
-                      : isListening
-                      ? t('ai.voice_start')
-                      : t('ai.voice_stop')
-                  }
-                >
-                  {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-                </button>
               </div>
-
-              {/* Honest Microphone Unsupported Notice Toast */}
-              {micNotice && (
-                <div
-                  className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-center space-x-2 animate-in fade-in"
-                  role="alert"
-                >
-                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
-                  <span>{micNotice}</span>
-                </div>
-              )}
 
               {/* Helpful Suggestion Chips */}
               <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">

@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { GameDifficulty } from '../../../../types/index.js';
+import React, { useState, useEffect, useRef } from 'react';
+import { GameAdaptiveParameters, GameDifficulty, GameRunMetrics } from '../../../../types/index.js';
 import { useLanguage } from '../../../../context/LanguageContext.js';
-import { ArrowUp, ArrowDown, CheckCircle, Sparkles, HelpCircle } from 'lucide-react';
+import { useOptionalAccessibility } from '../../../../context/AccessibilityContext.js';
+import { buildGameRunMetrics } from '../../utils/adaptiveRunMetrics.js';
+import { resolveAdaptiveGameplay } from '../../utils/adaptiveMechanics.js';
+import { ArrowUp, ArrowDown, CheckCircle, Sparkles, HelpCircle, Sun } from 'lucide-react';
 
 interface SequenceItem {
   id: string;
@@ -13,7 +16,8 @@ interface SequenceItem {
 
 interface DailySequenceGameProps {
   difficulty: GameDifficulty;
-  onComplete: () => void;
+  adaptiveParams?: GameAdaptiveParameters;
+  onComplete: (metrics?: GameRunMetrics) => void;
 }
 
 const ALL_ROUTINE_STEPS: SequenceItem[] = [
@@ -56,10 +60,50 @@ const ALL_ROUTINE_STEPS: SequenceItem[] = [
 
 export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
   difficulty,
+  adaptiveParams,
   onComplete
 }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const preferences = useOptionalAccessibility()?.preferences;
+  const resolvedGameplay = resolveAdaptiveGameplay(difficulty, adaptiveParams, preferences);
+  const showTimelineDefault = resolvedGameplay.mechanics.showFirstAnchor;
+  const hideClockTimes = resolvedGameplay.mechanics.requiresRecallWithoutRef;
+
+  const seqUi = (
+    {
+      hi: {
+        headerTitle: (n: number) => `दैनिक कहानी क्रम (${n} चरण)`,
+        headerSub: 'सुबह से शाम के क्रम में लगाएं',
+      },
+      mr: {
+        headerTitle: (n: number) => `दैनिक दिनचर्या क्रम (${n} पायऱ्या)`,
+        headerSub: 'सकाळपासून संध्याकाळच्या क्रमाने लावा',
+      },
+      bn: {
+        headerTitle: (n: number) => `দৈনন্দিন কাজের ক্রম (${n}টি ধাপ)`,
+        headerSub: 'সকাল থেকে রাত পর্যন্ত সাজান',
+      },
+      ta: {
+        headerTitle: (n: number) => `தினசரி நிகழ்வு வரிசை (${n} படிகள்)`,
+        headerSub: 'காலையிலிருந்து மாலை வரை வரிசைப்படுத்தவும்',
+      },
+      te: {
+        headerTitle: (n: number) => `దినచర్య క్రమం (${n} దశలు)`,
+        headerSub: 'ఉదయం నుండి సాయంత్రం వరకు అమర్చండి',
+      },
+      kn: {
+        headerTitle: (n: number) => `ದೈನಂದಿನ ದಿನಚರಿ ಕ್ರಮ (${n} ಹಂತಗಳು)`,
+        headerSub: 'ಬೆಳಗ್ಗೆಯಿಂದ ಸಂಜೆಯವರೆಗೆ ಜೋಡಿಸಿ',
+      },
+    } as Record<string, any>
+  )[language] || {
+    headerTitle: (n: number) => `Daily Story Sequence (${n} steps)`,
+    headerSub: 'Arrange from morning to evening',
+  };
   const getItemCount = (diff: GameDifficulty) => {
+    if (adaptiveParams?.sequenceLength) {
+      return Math.max(3, Math.min(ALL_ROUTINE_STEPS.length, adaptiveParams.sequenceLength));
+    }
     switch (diff) {
       case 'Gentle':
         return 3;
@@ -75,6 +119,10 @@ export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
   const [items, setItems] = useState<SequenceItem[]>([]);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [isCorrect, setIsCorrect] = useState(false);
+  const [showTimelineGuide, setShowTimelineGuide] = useState<boolean>(showTimelineDefault);
+  const incorrectChecksRef = useRef(0);
+  const hintsRef = useRef(0);
+  const startRef = useRef(Date.now());
 
   const initialize = () => {
     const count = getItemCount(difficulty);
@@ -92,11 +140,15 @@ export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
     setItems(shuffled);
     setFeedbackMessage(null);
     setIsCorrect(false);
+    setShowTimelineGuide(showTimelineDefault);
+    incorrectChecksRef.current = 0;
+    hintsRef.current = 0;
+    startRef.current = Date.now();
   };
 
   useEffect(() => {
     initialize();
-  }, [difficulty]);
+  }, [difficulty, adaptiveParams?.sequenceLength, adaptiveParams?.tier]);
 
   const handleMoveUp = (index: number) => {
     if (index === 0) return;
@@ -120,8 +172,18 @@ export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
     if (correctlySorted) {
       setIsCorrect(true);
       setFeedbackMessage(t('games.seq_perfect') || 'Wonderful! Every activity is in perfect chronological order! 🌸');
-      setTimeout(onComplete, 1200);
+      const metrics = buildGameRunMetrics({
+        correctAnswers: items.length,
+        incorrectAnswers: incorrectChecksRef.current,
+        hintsUsed: hintsRef.current,
+        reactionTimesMs: [Date.now() - startRef.current],
+        completionStatus: 'completed',
+        mechanicMode: resolvedGameplay.mode,
+        appliedMechanics: resolvedGameplay.mechanics.appliedMechanicsSummary,
+      });
+      setTimeout(() => onComplete(metrics), 1200);
     } else {
+      incorrectChecksRef.current += 1;
       setFeedbackMessage(
         t('games.seq_hint') || 'Almost there! Think about what you usually do first when the morning begins. You can swap any cards!'
       );
@@ -130,13 +192,53 @@ export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
 
   return (
     <div className="bg-white rounded-3xl p-6 border border-purple-200 shadow-soft-purple space-y-5">
-      <div className="border-b border-purple-100 pb-3 flex items-center justify-between text-xs text-purple-900 font-semibold">
+      <div className="border-b border-purple-100 pb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-900 font-semibold">
         <span className="flex items-center space-x-1.5">
           <Sparkles className="w-4 h-4 text-purple-600" />
-          <span>Daily Story Sequence ({items.length} steps)</span>
+          <span>{seqUi.headerTitle(items.length)}</span>
         </span>
-        <span className="text-gray-500">Arrange from morning to evening</span>
+        <div className="flex items-center gap-2">
+          {!showTimelineDefault && !hideClockTimes && !showTimelineGuide && (
+            <button
+              type="button"
+              onClick={() => {
+                hintsRef.current += 1;
+                setShowTimelineGuide(true);
+              }}
+              className="px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-bold transition cursor-pointer"
+            >
+              🌅 Show Time Guide
+            </button>
+          )}
+          <span className="text-gray-500">{seqUi.headerSub}</span>
+        </div>
       </div>
+
+      {showTimelineGuide && !hideClockTimes && (
+        <div
+          data-testid="daily-sequence-timeline-guide"
+          className="px-3.5 py-2.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="font-bold flex items-center gap-1.5">
+            <Sun className="w-3.5 h-3.5 text-amber-600" />
+            Day Timeline Guide: 🌅 Sunrise → ☀️ Midday → 🌙 Evening
+          </span>
+          {items[0]?.order === 1 && (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[11px] border border-emerald-200">
+              Morning Anchor Ready
+            </span>
+          )}
+        </div>
+      )}
+
+      {hideClockTimes && (
+        <div
+          data-testid="daily-sequence-clock-veiled"
+          className="px-3.5 py-2 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-[11px] font-semibold text-indigo-900 flex items-center justify-between gap-2"
+        >
+          <span>Independent Routine Flow: Clock timestamps hidden — order by natural daily habit</span>
+        </div>
+      )}
 
       {feedbackMessage && (
         <div
@@ -171,7 +273,11 @@ export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
                 <h4 className="text-xs sm:text-sm font-bold text-saksham-darkText">
                   {t(`games.seq_${item.order}_title`) || item.title}
                 </h4>
-                <p className="text-[11px] text-gray-500">{t(`games.seq_${item.order}_time`) || item.timeContext}</p>
+                <p className="text-[11px] text-gray-500">
+                  {hideClockTimes
+                    ? 'Routine event (recall sequence without clock cue)'
+                    : t(`games.seq_${item.order}_time`) || item.timeContext}
+                </p>
               </div>
             </div>
 

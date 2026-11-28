@@ -4,12 +4,14 @@ import { useAuth } from '../../context/AuthContext.js';
 import { useLanguage } from '../../context/LanguageContext.js';
 import { useAccessibility } from '../../context/AccessibilityContext.js';
 import {
-  GameItem,
+  GameAdaptiveParameters,
   GameCategory,
   GameDifficulty,
+  GameItem,
   GamePacing,
-  GameSessionRecord,
   GamePatientFeedback,
+  GameRunMetrics,
+  GameSessionRecord,
 } from '../../types/index.js';
 import { GamesService } from '../../features/games/services/gamesService.js';
 import { AdaptiveDifficultyService } from '../../features/games/services/adaptiveDifficultyService.js';
@@ -41,20 +43,22 @@ import { MiniMazeGame } from '../../features/games/components/runners/MiniMazeGa
 import { WordUnscrambleGame } from '../../features/games/components/runners/WordUnscrambleGame.js';
 import { MelodyRecallGame } from '../../features/games/components/runners/MelodyRecallGame.js';
 import { MathSprintGame } from '../../features/games/components/runners/MathSprintGame.js';
+import { WarmObjectRecallGame } from '../../features/games/components/runners/WarmObjectRecallGame.js';
+import { SpotDifferenceGame } from '../../features/games/components/runners/SpotDifferenceGame.js';
+import { SymbolHarmonyGame } from '../../features/games/components/runners/SymbolHarmonyGame.js';
+import { HouseholdRiddlesGame } from '../../features/games/components/runners/HouseholdRiddlesGame.js';
+import { EverydayHelpersGame } from '../../features/games/components/runners/EverydayHelpersGame.js';
 
 import {
   ArrowLeft,
   Search,
   ShieldCheck,
-  Volume2,
-  VolumeX,
   History,
   Clock,
   Sparkles,
   Info,
   CheckCircle,
   X,
-  Play,
   RotateCcw,
   Award,
   Flame,
@@ -66,7 +70,7 @@ export const MindGames: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { currentUser } = useAuth();
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { preferences } = useAccessibility();
   const patientUid = getEffectivePatientId(currentUser);
 
@@ -82,16 +86,18 @@ export const MindGames: React.FC = () => {
 
   // Active Game State
   const [activeGame, setActiveGame] = useState<GameItem | null>(null);
+  const [activeAdaptedParams, setActiveAdaptedParams] = useState<GameAdaptiveParameters | undefined>(undefined);
+  const [pendingRunMetrics, setPendingRunMetrics] = useState<GameRunMetrics | undefined>(undefined);
+  const [activeHintsUsed, setActiveHintsUsed] = useState(0);
+  const [pauseCount, setPauseCount] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showCelebration, setShowCelebration] = useState(false);
-  const [isAshaSpeaking, setIsAshaSpeaking] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
   // Phase 3.20: Cognitive Accessibility State (Help Reorientation & Exit Confirmation)
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showExitConfirmation, setShowExitConfirmation] = useState(false);
-  const [stableRecommendedGame, setStableRecommendedGame] = useState<GameItem | null>(null);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -103,12 +109,6 @@ export const MindGames: React.FC = () => {
     setCurrentDifficulty(GamesService.getDifficultyPreference(patientUid));
     setCurrentPacing(GamesService.getGamePacing(patientUid));
 
-    // Phase 3.20: Set session-stable recommended game once so it does not shift while user browses
-    if (!stableRecommendedGame) {
-      const rec = GamesService.getRecommendedGame(patientUid) || games[0] || null;
-      setStableRecommendedGame(rec);
-    }
-
     // Connect remote sync with conflict protection and pending sync queue
     AdaptiveDifficultyService.syncPendingProfile(patientUid);
     AdaptiveDifficultyService.syncProfileFromFirestore(patientUid).then((synced) => {
@@ -117,6 +117,7 @@ export const MindGames: React.FC = () => {
         setCurrentPacing(synced.pacing);
       }
     });
+    AdaptiveDifficultyService.syncAllGameProfilesFromFirestore(patientUid);
 
     GamesService.syncHistoryFromFirestore(patientUid).then((cloudHistory) => {
       if (cloudHistory && cloudHistory.length > 0) {
@@ -127,8 +128,10 @@ export const MindGames: React.FC = () => {
     const unsubscribe = subscribeToDataChanges(({ module, patientId: changedId }) => {
       if (changedId === patientUid && (module === 'games' || module === 'all')) {
         setHistory(GamesService.getHistory(patientUid));
-        setCurrentDifficulty(GamesService.getDifficultyPreference(patientUid));
-        setCurrentPacing(GamesService.getGamePacing(patientUid));
+        if (!activeGame) {
+          setCurrentDifficulty(GamesService.getDifficultyPreference(patientUid));
+          setCurrentPacing(GamesService.getGamePacing(patientUid));
+        }
       }
     });
 
@@ -137,7 +140,19 @@ export const MindGames: React.FC = () => {
     if (targetGameId) {
       const found = GamesService.getGameById(targetGameId);
       if (found) {
+        const gameProfile = AdaptiveDifficultyService.getGameProfile(patientUid, found.id);
+        const adapted = GamesService.getAdaptedParametersForGame(
+          patientUid,
+          found.id,
+          gameProfile.currentDifficulty
+        );
         setActiveGame(found);
+        setCurrentDifficulty(gameProfile.currentDifficulty);
+        setCurrentPacing(gameProfile.pacing);
+        setActiveAdaptedParams(adapted);
+        setPendingRunMetrics(undefined);
+        setActiveHintsUsed(0);
+        setPauseCount(0);
         setElapsedSeconds(0);
         setIsPaused(false);
         setShowCelebration(false);
@@ -173,7 +188,19 @@ export const MindGames: React.FC = () => {
   }, [activeGame, isPaused, showCelebration]);
 
   const handleStartGame = (game: GameItem) => {
+    const gameProfile = AdaptiveDifficultyService.getGameProfile(patientUid, game.id);
+    const adapted = GamesService.getAdaptedParametersForGame(
+      patientUid,
+      game.id,
+      gameProfile.currentDifficulty
+    );
     setActiveGame(game);
+    setCurrentDifficulty(gameProfile.currentDifficulty);
+    setCurrentPacing(gameProfile.pacing);
+    setActiveAdaptedParams(adapted);
+    setPendingRunMetrics(undefined);
+    setActiveHintsUsed(0);
+    setPauseCount(0);
     setElapsedSeconds(0);
     setIsPaused(false);
     setShowCelebration(false);
@@ -204,7 +231,7 @@ export const MindGames: React.FC = () => {
     }
   };
 
-  // Execute clean exit and record progress without shame
+  // Execute clean exit and record progress neutrally without shame or penalty
   const performExitGame = () => {
     SpeechService.cancelSpeech();
     setShowExitConfirmation(false);
@@ -220,15 +247,36 @@ export const MindGames: React.FC = () => {
         date: new Date().toISOString().split('T')[0],
         durationSeconds: elapsedSeconds,
         completed: false,
+        completionStatus: 'incomplete',
+        hintsUsed: activeHintsUsed,
+        pauseCount,
       });
       setHistory(GamesService.getHistory(patientUid));
     }
     setActiveGame(null);
+    setActiveAdaptedParams(undefined);
+    setPendingRunMetrics(undefined);
+    setActiveHintsUsed(0);
+    setPauseCount(0);
     setActiveSessionId(null);
     setElapsedSeconds(0);
   };
 
   const handleRestartGame = () => {
+    if (activeGame) {
+      const gp = AdaptiveDifficultyService.getGameProfile(patientUid, activeGame.id);
+      const nextParams = GamesService.getAdaptedParametersForGame(
+        patientUid,
+        activeGame.id,
+        gp.currentDifficulty
+      );
+      setCurrentDifficulty(gp.currentDifficulty);
+      setCurrentPacing(gp.pacing);
+      setActiveAdaptedParams(nextParams);
+    }
+    setPendingRunMetrics(undefined);
+    setActiveHintsUsed(0);
+    setPauseCount(0);
     setElapsedSeconds(0);
     setIsPaused(false);
     setShowCelebration(false);
@@ -236,55 +284,70 @@ export const MindGames: React.FC = () => {
     setActiveSessionId(`sess_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`);
   };
 
-  const handleGameComplete = () => {
+  const handleGameComplete = (metrics?: GameRunMetrics) => {
+    setPendingRunMetrics(metrics);
+    if (typeof metrics?.hintsUsed === 'number') {
+      setActiveHintsUsed((prev) => Math.max(prev, metrics.hintsUsed || 0));
+    }
     setShowCelebration(true);
   };
 
-  const handleFinishSession = (
-    feedback?: GamePatientFeedback
-  ) => {
-    if (activeGame) {
-      const earnedXp = currentPacing === 'calm' ? 30 : currentPacing === 'agile' ? 50 : 40;
-      GamesService.recordSession(patientUid, {
-        id: activeSessionId || undefined,
-        gameId: activeGame.id,
-        gameTitle: activeGame.title,
-        category: activeGame.category,
-        difficulty: currentDifficulty,
-        pacing: currentPacing,
-        earnedXp,
-        date: new Date().toISOString().split('T')[0],
-        durationSeconds: elapsedSeconds,
-        completed: true,
-        patientFeedback: feedback,
-      });
-      setHistory(GamesService.getHistory(patientUid));
-      setActiveSessionId(null);
+  const recordCompletedActiveGame = (feedback?: GamePatientFeedback) => {
+    if (!activeGame) return null;
+    const earnedXp = currentPacing === 'calm' ? 30 : currentPacing === 'agile' ? 50 : 40;
+    const totalHints = Math.max(activeHintsUsed, pendingRunMetrics?.hintsUsed || 0);
 
-      // Sync UI strictly from authoritative AdaptiveDifficultyService bounded policy
-      const updatedProfile = AdaptiveDifficultyService.getProfile(patientUid);
-      setCurrentDifficulty(updatedProfile.currentDifficulty);
-      setCurrentPacing(updatedProfile.pacing);
-    }
-    setShowCelebration(false);
-    setActiveGame(null);
+    GamesService.recordSession(patientUid, {
+      id: activeSessionId || undefined,
+      gameId: activeGame.id,
+      gameTitle: activeGame.title,
+      category: activeGame.category,
+      difficulty: currentDifficulty,
+      pacing: currentPacing,
+      earnedXp,
+      date: new Date().toISOString().split('T')[0],
+      durationSeconds: elapsedSeconds,
+      completed: true,
+      completionStatus: 'completed',
+      patientFeedback: feedback,
+      hintsUsed: totalHints,
+      pauseCount,
+      score: pendingRunMetrics?.score,
+      correctAnswers: pendingRunMetrics?.correctAnswers,
+      incorrectAnswers: pendingRunMetrics?.incorrectAnswers,
+      attempts: pendingRunMetrics?.attempts,
+      mistakesCount: pendingRunMetrics?.mistakesCount,
+      accuracy: pendingRunMetrics?.accuracy,
+      reactionTimeMs: pendingRunMetrics?.reactionTimeMs,
+      mechanicMode: pendingRunMetrics?.mechanicMode || activeAdaptedParams?.mechanics?.mode,
+      appliedMechanics:
+        pendingRunMetrics?.appliedMechanics ||
+        activeAdaptedParams?.mechanics?.appliedMechanicsSummary,
+    });
+
+    setHistory(GamesService.getHistory(patientUid));
+    setActiveSessionId(null);
+    setPendingRunMetrics(undefined);
+    setActiveHintsUsed(0);
+    setPauseCount(0);
+
+    const updatedGameProfile = AdaptiveDifficultyService.getGameProfile(patientUid, activeGame.id);
+    setCurrentDifficulty(updatedGameProfile.currentDifficulty);
+    setCurrentPacing(updatedGameProfile.pacing);
+    return updatedGameProfile;
   };
 
-  const handleAshaGreeting = () => {
-    if (isAshaSpeaking) {
-      SpeechService.cancelSpeech();
-      setIsAshaSpeaking(false);
-      return;
-    }
+  const handlePlayAgainSession = (feedback?: GamePatientFeedback) => {
+    recordCompletedActiveGame(feedback);
+    setShowCelebration(false);
+    handleRestartGame();
+  };
 
-    const greetingText = t('games.asha_welcome');
-
-    SpeechService.speak(
-      greetingText,
-      () => setIsAshaSpeaking(true),
-      () => setIsAshaSpeaking(false),
-      language
-    );
+  const handleFinishSession = (feedback?: GamePatientFeedback) => {
+    recordCompletedActiveGame(feedback);
+    setShowCelebration(false);
+    setActiveGame(null);
+    setActiveAdaptedParams(undefined);
   };
 
   // Gamification metrics calculated strictly from real history
@@ -293,7 +356,6 @@ export const MindGames: React.FC = () => {
   const dailyCount = GamesService.getDailyCount(history);
   const badges = GamesService.getEarnedBadges(history);
   const recentlyPlayed = GamesService.getRecentlyPlayed(patientUid, 3);
-  const recommendation = GamesService.getAdaptiveRecommendation(patientUid);
 
   // Filtered games
   const filteredGames = allGames.filter((g) => {
@@ -327,10 +389,17 @@ export const MindGames: React.FC = () => {
             currentDifficulty={currentDifficulty}
             onChangeDifficulty={(diff) => {
               setCurrentDifficulty(diff);
-              GamesService.setDifficultyPreference(patientUid, diff);
+              const targetId = activeGame.id;
+              GamesService.setDifficultyPreference(patientUid, diff, targetId);
+              setActiveAdaptedParams(
+                GamesService.getAdaptedParametersForGame(patientUid, targetId, diff)
+              );
             }}
             isPaused={isPaused}
-            onTogglePause={() => setIsPaused(!isPaused)}
+            onTogglePause={() => {
+              if (!isPaused) setPauseCount((c) => c + 1);
+              setIsPaused(!isPaused);
+            }}
             onRestart={handleRestartGame}
             onExit={handleRequestExit}
             elapsedSeconds={elapsedSeconds}
@@ -347,27 +416,40 @@ export const MindGames: React.FC = () => {
             gameTitle={t(`game.${activeGame.id}.title`) || activeGame.title}
             difficulty={currentDifficulty}
             hint={t('games.default_hint')}
-            onTakeBreak={() => setIsPaused(true)}
-            onNeedHelp={() => setShowHelpModal(true)}
+            onTakeBreak={() => {
+              setPauseCount((c) => c + 1);
+              setIsPaused(true);
+            }}
+            onNeedHelp={() => {
+              setActiveHintsUsed((h) => h + 1);
+              setShowHelpModal(true);
+            }}
             onFeedback={(fb) => {
-              if (fb === 'I want a break') setIsPaused(true);
+              if (fb === 'I need help') setActiveHintsUsed((h) => h + 1);
+              if (fb === 'I want a break') {
+                setPauseCount((c) => c + 1);
+                setIsPaused(true);
+              }
             }}
           />
 
           {/* Interactive Game Runner Selection */}
           {!isPaused && (
-            <div className="pt-1">
+            <div key={activeSessionId || activeGame.id} className="pt-1">
               {/* Existing 7 Game Runners */}
               {activeGame.id === 'game-matching' && (
                 <CardMatchingGame
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
                 />
               )}
 
               {activeGame.id === 'game-daily-sequence' && (
                 <DailySequenceGame
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -375,6 +457,7 @@ export const MindGames: React.FC = () => {
               {activeGame.id === 'game-visual-search' && (
                 <VisualSearchGame
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -382,6 +465,7 @@ export const MindGames: React.FC = () => {
               {activeGame.id === 'game-pattern-completion' && (
                 <PatternMatchGame
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -389,6 +473,7 @@ export const MindGames: React.FC = () => {
               {activeGame.id === 'game-word-garden' && (
                 <WordGardenGame
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -396,6 +481,7 @@ export const MindGames: React.FC = () => {
               {activeGame.id === 'game-room-memory' && (
                 <RoomMemoryActivity
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -403,18 +489,69 @@ export const MindGames: React.FC = () => {
               {activeGame.id === 'game-loved-ones-cues' && (
                 <LovedOnesMemoryGame
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   patientId={patientUid}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
                 />
               )}
 
-              {/* Legacy 8 Game Runners */}
+              {/* Legacy & Musical Sequence Runners */}
               {(activeGame.id === 'game-color-sequence' ||
                 activeGame.id === 'game-melody-sequence') && (
                 <ColorSequenceGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
+                  variant={activeGame.id === 'game-melody-sequence' ? 'melody_bells' : 'color_pads'}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                />
+              )}
+
+              {/* Dedicated Runners for the Remaining 5 Catalogue Activities */}
+              {activeGame.id === 'game-objects-recall' && (
+                <WarmObjectRecallGame
+                  difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
+                  onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                />
+              )}
+
+              {activeGame.id === 'game-spot-difference' && (
+                <SpotDifferenceGame
+                  difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
+                  onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                />
+              )}
+
+              {activeGame.id === 'game-symbol-matching' && (
+                <SymbolHarmonyGame
+                  difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
+                  onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                />
+              )}
+
+              {activeGame.id === 'game-object-riddles' && (
+                <HouseholdRiddlesGame
+                  difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
+                  onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                />
+              )}
+
+              {activeGame.id === 'game-household-uses' && (
+                <EverydayHelpersGame
+                  difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
+                  onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
                 />
               )}
 
@@ -422,7 +559,9 @@ export const MindGames: React.FC = () => {
                 <ShapeMatchGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
                 />
               )}
 
@@ -430,6 +569,7 @@ export const MindGames: React.FC = () => {
                 <AlternatingTapsGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -438,6 +578,7 @@ export const MindGames: React.FC = () => {
                 <TargetCatchGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -446,6 +587,7 @@ export const MindGames: React.FC = () => {
                 <MiniMazeGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -454,7 +596,9 @@ export const MindGames: React.FC = () => {
                 <WordUnscrambleGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
                 />
               )}
 
@@ -462,6 +606,7 @@ export const MindGames: React.FC = () => {
                 <MelodyRecallGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
@@ -470,11 +615,12 @@ export const MindGames: React.FC = () => {
                 <MathSprintGame
                   difficulty={currentDifficulty}
                   pacing={currentPacing}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                 />
               )}
 
-              {/* Fallback runner for other catalogue games */}
+              {/* Fallback safety runner only if an external unknown ID is opened */}
               {![
                 'game-matching',
                 'game-daily-sequence',
@@ -485,6 +631,11 @@ export const MindGames: React.FC = () => {
                 'game-loved-ones-cues',
                 'game-color-sequence',
                 'game-melody-sequence',
+                'game-objects-recall',
+                'game-spot-difference',
+                'game-symbol-matching',
+                'game-object-riddles',
+                'game-household-uses',
                 'game-shape-match',
                 'game-alternating-taps',
                 'game-target-catch',
@@ -495,7 +646,9 @@ export const MindGames: React.FC = () => {
               ].includes(activeGame.id) && (
                 <CardMatchingGame
                   difficulty={currentDifficulty}
+                  adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
                 />
               )}
             </div>
@@ -507,10 +660,9 @@ export const MindGames: React.FC = () => {
               game={activeGame}
               difficulty={currentDifficulty}
               elapsedSeconds={elapsedSeconds}
-              onPlayAgain={() => {
-                setShowCelebration(false);
-                handleRestartGame();
-              }}
+              runMetrics={pendingRunMetrics}
+              hintsUsed={activeHintsUsed}
+              onPlayAgain={handlePlayAgainSession}
               onFinish={handleFinishSession}
             />
           )}
@@ -619,49 +771,6 @@ export const MindGames: React.FC = () => {
             </div>
           </div>
 
-          {/* Phase 3.20: Prominent, Session-Stable Activity Card */}
-          {stableRecommendedGame && activeCategory !== 'history' && !searchQuery && (
-            <div className="bg-gradient-to-r from-purple-100 via-lavender-50 to-pink-50 p-5 sm:p-6 rounded-3xl border border-purple-200 shadow-soft-purple space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-purple-800 bg-white/90 px-3 py-1 rounded-full border border-purple-200 shadow-2xs">
-                  ⭐ {t('games.todays_activity') || "Today's Activity"}
-                </span>
-                <span className="text-xs font-semibold text-purple-700">
-                  {t(`game.category.${stableRecommendedGame.category}`) || stableRecommendedGame.categoryLabel}
-                </span>
-              </div>
-
-              <div className="flex items-start space-x-4">
-                <div className="w-16 h-16 rounded-2xl bg-white border border-purple-200 text-purple-600 flex items-center justify-center text-3xl shadow-sm flex-shrink-0">
-                  🌸
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <h3 className="text-lg sm:text-xl font-black text-saksham-darkText">
-                    {t('games.recommended') || 'Recommended'}: {t(`game.${stableRecommendedGame.id}.title`) || stableRecommendedGame.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-gray-700 leading-relaxed">
-                    {t(`game.${stableRecommendedGame.id}.desc`) || stableRecommendedGame.description}
-                  </p>
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-between border-t border-purple-200/60">
-                <span className="text-xs text-purple-900 font-medium">
-                  {t('games.take_your_time') || 'Take your time. No rush.'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleStartGame(stableRecommendedGame)}
-                  className="px-6 py-3 min-h-[48px] bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white font-bold text-sm rounded-2xl shadow-md transition flex items-center gap-2 cursor-pointer focus:outline-none focus:ring-4 focus:ring-purple-300"
-                  aria-label={`${t('games.play_now') || 'Play'}: ${t(`game.${stableRecommendedGame.id}.title`) || stableRecommendedGame.title}`}
-                >
-                  <Play className="w-4 h-4 fill-white" aria-hidden="true" />
-                  <span>{t('games.lets_play') || "Let's play"}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Cognitive Wellness Safeguard Banner */}
           <div className="bg-white p-3.5 rounded-2xl border border-purple-100 shadow-2xs">
             <div className="flex items-start space-x-2.5 text-xs text-purple-900">
@@ -727,109 +836,31 @@ export const MindGames: React.FC = () => {
             )}
           </div>
 
-          {/* Asha Companion Warm Banner */}
-          <div className="bg-gradient-to-r from-lavender-100 via-purple-50 to-pink-50 p-4 rounded-3xl border border-purple-200 shadow-soft-purple flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <div className="w-12 h-12 rounded-2xl bg-purple-600 text-white flex items-center justify-center text-2xl shadow-xs flex-shrink-0">
-                🌸
-              </div>
-              <div>
-                <div className="flex items-center space-x-1.5">
-                  <span className="text-xs font-bold text-purple-950">{t('games.companion_title')}</span>
-                  <span className="text-[10px] font-bold text-purple-700 bg-white/80 px-2 py-0.5 rounded-full border border-purple-200">
-                    {t('games.activity_guide')}
-                  </span>
-                </div>
-                <p className="text-xs text-purple-900 mt-0.5 leading-relaxed">
-                  "{t('games.asha_welcome')}"
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleAshaGreeting}
-              className={`p-2.5 rounded-2xl transition ml-2 flex-shrink-0 cursor-pointer ${
-                isAshaSpeaking
-                  ? 'bg-purple-600 text-white animate-pulse'
-                  : 'bg-white text-purple-700 hover:bg-purple-100 border border-purple-200 shadow-2xs'
-              }`}
-              title={t('games.listen_greeting_aria')}
-              aria-label={isAshaSpeaking ? t('games.stop_voice_aria') : t('games.listen_greeting_aria')}
-            >
-              {isAshaSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
+          {/* Screen-reader accessible pacing switches & announcements preserved */}
+          <div className="sr-only">
+            {(['calm', 'balanced', 'agile'] as GamePacing[]).map((p) => {
+              const pacingLabel =
+                t(`games.pacing_${p}`) !== `games.pacing_${p}` ? t(`games.pacing_${p}`) : p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => handlePacingChange(p)}
+                  aria-label={
+                    t('games.set_pacing_aria') !== 'games.set_pacing_aria'
+                      ? t('games.set_pacing_aria', { pacing: pacingLabel })
+                      : `Set pacing to ${pacingLabel}`
+                  }
+                >
+                  {pacingLabel}
+                </button>
+              );
+            })}
           </div>
-
-          {/* Automated Dynamic Difficulty & Pacing Info */}
-          <div className="bg-white p-4 sm:p-5 rounded-3xl border border-purple-100 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-xs font-bold text-saksham-darkText">{t('games.gentle_adaptive_pacing') || 'Gentle Adaptive Pacing'}</span>
-                  <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    🌱 {t('games.auto_adaptive_active') || 'Auto-Adaptive Active'}
-                  </span>
-                  {AdaptiveDifficultyService.getProfile(patientUid).syncStatus === 'synced' && (
-                    <span className="bg-sky-50 text-sky-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-sky-200 flex items-center gap-1">
-                      ☁️ {t('games.sync_synced')}
-                    </span>
-                  )}
-                  {AdaptiveDifficultyService.getProfile(patientUid).syncStatus === 'offline-pending' && (
-                    <span className="bg-amber-50 text-amber-900 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-200 flex items-center gap-1">
-                      ⏳ {t('games.sync_offline_pending')}
-                    </span>
-                  )}
-                  {AdaptiveDifficultyService.getProfile(patientUid).syncStatus === 'sync-failed' && (
-                    <span className="bg-rose-50 text-rose-900 text-[10px] font-bold px-2 py-0.5 rounded-full border border-rose-200 flex items-center gap-1">
-                      ⚠️ {t('games.sync_saved_locally')}
-                    </span>
-                  )}
-                  {AdaptiveDifficultyService.getProfile(patientUid).syncStatus === 'local-only' && (
-                    <span className="bg-gray-50 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-gray-200 flex items-center gap-1">
-                      💾 {t('games.sync_device_only')}
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {t('games.pacing_desc') || 'Activities adapt smoothly to your personal rhythm and comfort. No rush, no timers, and no pressure.'}
-                </p>
-              </div>
-
-              {/* Accessible Pacing Switches for test harnesses & caregiver overrides */}
-              <div className="sr-only">
-                {(['calm', 'balanced', 'agile'] as GamePacing[]).map((p) => {
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => handlePacingChange(p)}
-                      aria-label={`Set pacing to ${p}`}
-                    >
-                      {p}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Pacing description (for screen readers and assistive announcements) */}
-            <div className="sr-only" aria-live="polite">
-              {currentPacing === 'calm' && 'Calm mode: Slower pace, shorter sequences, more time to respond, and gentle hints.'}
-              {currentPacing === 'balanced' && 'Balanced mode: Standard pace, moderate sequences, and comfortable response times.'}
-              {currentPacing === 'agile' && 'Agile mode: Faster pace, longer sequences, and more lively target catches.'}
-            </div>
-
-            {/* Adaptive Level Advice */}
-            <div className="pt-2 border-t border-purple-100 flex items-center justify-between text-xs">
-              <span className="text-gray-600 flex items-center space-x-1">
-                <span>🌱</span>
-                <span>{recommendation.reason}</span>
-              </span>
-              <span className="font-semibold text-purple-800 bg-lavender-50 px-2.5 py-0.5 rounded-full border border-purple-200 text-[11px]">
-                {t('games.comfort_attuned') || 'Comfort-Attuned'}
-              </span>
-            </div>
+          <div className="sr-only" aria-live="polite">
+            {currentPacing === 'calm' && (t('games.pacing_calm_desc') !== 'games.pacing_calm_desc' ? t('games.pacing_calm_desc') : 'Calm mode: Slower pace, shorter sequences, more time to respond, and gentle hints.')}
+            {currentPacing === 'balanced' && (t('games.pacing_balanced_desc') !== 'games.pacing_balanced_desc' ? t('games.pacing_balanced_desc') : 'Balanced mode: Standard pace, moderate sequences, and comfortable response times.')}
+            {currentPacing === 'agile' && (t('games.pacing_agile_desc') !== 'games.pacing_agile_desc' ? t('games.pacing_agile_desc') : 'Agile mode: Faster pace, longer sequences, and more lively target catches.')}
           </div>
 
           {/* Recently Played Section (if any) */}
@@ -839,25 +870,29 @@ export const MindGames: React.FC = () => {
                 {t('games.recently_played') || 'Recently Played Activities'}
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {recentlyPlayed.map((g) => (
+                {recentlyPlayed.map((g) => {
+                  const localizedTitle =
+                    t(`game.${g.id}.title`) !== `game.${g.id}.title` ? t(`game.${g.id}.title`) : g.title;
+                  return (
                   <div
                     key={g.id}
                     onClick={() => handleStartGame(g)}
                     className="p-3 bg-white hover:bg-purple-50/60 rounded-2xl border border-purple-100 shadow-2xs transition cursor-pointer flex items-center justify-between gap-2"
                   >
                     <div className="space-y-0.5 min-w-0">
-                      <h4 className="text-xs font-bold text-saksham-darkText truncate">{t('games.recent') || 'Recent'}: {t(`game.${g.id}.title`) || g.title}</h4>
+                      <h4 className="text-xs font-bold text-saksham-darkText truncate">{t('games.recent') || 'Recent'}: {localizedTitle}</h4>
                       <span className="text-[10px] text-gray-400 capitalize">{t(`game.category.${g.category}`) || g.categoryLabel}</span>
                     </div>
                     <button
                       type="button"
                       className="p-1.5 rounded-xl bg-purple-50 text-purple-700 hover:bg-purple-100 shrink-0"
-                      aria-label={`Play again: ${g.title}`}
+                      aria-label={t('games.play_again_aria', { title: localizedTitle })}
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -917,13 +952,19 @@ export const MindGames: React.FC = () => {
             {activeCategory !== 'history' ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {filteredGames.map((game) => (
-                    <GameCard
-                      key={game.id}
-                      game={game}
-                      onPlay={handleStartGame}
-                    />
-                  ))}
+                  {filteredGames.map((game) => {
+                    const perGameProfile = AdaptiveDifficultyService.getGameProfile(patientUid, game.id);
+                    const completedCount = history.filter((h) => h.gameId === game.id && h.completed).length;
+                    return (
+                      <GameCard
+                        key={game.id}
+                        game={game}
+                        adaptiveLevel={perGameProfile.currentDifficulty}
+                        completedSessionsCount={completedCount}
+                        onPlay={handleStartGame}
+                      />
+                    );
+                  })}
                 </div>
 
                 {filteredGames.length === 0 && (
@@ -975,14 +1016,20 @@ export const MindGames: React.FC = () => {
                               ? t(`game.${record.gameId}.title`)
                               : record.gameTitle}
                           </h4>
-                          {record.completed && (
+                          {record.completed ? (
                             <span className="inline-flex items-center text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
                               <CheckCircle className="w-3 h-3 mr-0.5" aria-hidden="true" />
                               {t('games.completed_badge')}
                             </span>
+                          ) : (
+                            <span className="inline-flex items-center text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
+                              {t('games.paused_badge') !== 'games.paused_badge'
+                                ? t('games.paused_badge')
+                                : 'Paused gently'}
+                            </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-gray-500 flex items-center space-x-2">
+                        <div className="text-[11px] text-gray-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span>{record.date} • {record.completedAt}</span>
                           <span>•</span>
                           <span>
@@ -992,6 +1039,18 @@ export const MindGames: React.FC = () => {
                               ? t(`games.difficulty_${(record.difficulty || 'gentle').toLowerCase()}`)
                               : record.difficulty}
                           </span>
+                          {typeof record.score === 'number' && (
+                            <>
+                              <span>•</span>
+                              <span className="text-emerald-700 font-semibold">{record.score}/100</span>
+                            </>
+                          )}
+                          {typeof record.hintsUsed === 'number' && record.hintsUsed > 0 && (
+                            <>
+                              <span>•</span>
+                              <span className="text-amber-700 font-semibold">{record.hintsUsed} clues</span>
+                            </>
+                          )}
                           {record.earnedXp && (
                             <>
                               <span>•</span>
