@@ -1086,12 +1086,26 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
     },
   });
 
+  const inFlightSendRef = useRef<boolean>(false);
+  const lastSubmissionRef = useRef<{ query: string; timestamp: number }>({ query: '', timestamp: 0 });
+
   const handleSendMessage = async (
     textToSend?: string,
     options?: { fromVoice?: boolean }
   ) => {
     const query = (textToSend ?? inputText).trim();
     if (!query) return;
+
+    // Duplicate submission & rapid double-tap protection
+    const now = Date.now();
+    if (
+      inFlightSendRef.current ||
+      (lastSubmissionRef.current.query === query && now - lastSubmissionRef.current.timestamp < 1500)
+    ) {
+      return;
+    }
+    inFlightSendRef.current = true;
+    lastSubmissionRef.current = { query, timestamp: now };
 
     // Pause active continuous voice recording cleanly if user submits a quick tap chip
     if (!options?.fromVoice && voiceRecorder.status === 'recording') {
@@ -1232,7 +1246,20 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
         setMessages((prev) => prev.filter((m) => m.id !== userMsgId));
         throw err;
       }
+      // Friendly deterministic fallback so patient is never left with a silent/stuck chat
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-fallback-${Date.now()}`,
+          sender: 'ai',
+          text: t('sanctuary.unsupported_fallback') || 'I am having a little trouble connecting right now, but your routines, mind games, and loved ones are ready.',
+          timestamp: 'Just now',
+          isRealAI: false,
+          responseSource: 'FALLBACK',
+        },
+      ]);
     } finally {
+      inFlightSendRef.current = false;
       refreshAiStatus();
       setIsLoading(false);
     }

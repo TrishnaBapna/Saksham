@@ -128,6 +128,8 @@ export class FirebaseAILogicService {
   private static runtimeBlockedReason: CloudGeminiBlockedReason = null;
   private static lastRuntimeErrorMessage: string | null = null;
   private static requestTimestamps: number[] = [];
+  private static consecutiveTransientFailures = 0;
+  private static cooldownUntilMs = 0;
   private static readonly MAX_CLOUD_RPM = 12;
 
   public static isProductionHost(): boolean {
@@ -142,6 +144,8 @@ export class FirebaseAILogicService {
     this.runtimeBlockedReason = null;
     this.lastRuntimeErrorMessage = null;
     this.requestTimestamps = [];
+    this.consecutiveTransientFailures = 0;
+    this.cooldownUntilMs = 0;
   }
 
   public static setRuntimeBlockedForTesting(
@@ -269,10 +273,31 @@ export class FirebaseAILogicService {
       };
     }
 
-    if (lower.includes('429') || lower.includes('quota') || lower.includes('resource_exhausted')) {
+    if (
+      lower.includes('429') ||
+      lower.includes('quota') ||
+      lower.includes('resource_exhausted')
+    ) {
       return {
         reason: 'QUOTA_EXHAUSTED',
         message: 'Gemini free-tier rate limit reached temporarily.',
+      };
+    }
+
+    if (
+      lower.includes('500') ||
+      lower.includes('502') ||
+      lower.includes('503') ||
+      lower.includes('504') ||
+      lower.includes('timed out') ||
+      lower.includes('timeout') ||
+      lower.includes('network') ||
+      lower.includes('fetch') ||
+      lower.includes('offline')
+    ) {
+      return {
+        reason: 'NETWORK_ERROR',
+        message: rawMsg,
       };
     }
 
@@ -280,6 +305,21 @@ export class FirebaseAILogicService {
       reason: 'NETWORK_ERROR',
       message: rawMsg,
     };
+  }
+
+  private static isTransientRetryableError(err: any, reason: CloudGeminiBlockedReason): boolean {
+    if (reason !== 'NETWORK_ERROR') return false;
+    const msg = String(err?.message || '').toLowerCase();
+    // Never retry timeouts (prevents doubling wait time for the patient)
+    if (msg.includes('timed out') || msg.includes('timeout')) return false;
+    return (
+      msg.includes('500') ||
+      msg.includes('502') ||
+      msg.includes('503') ||
+      msg.includes('504') ||
+      msg.includes('network') ||
+      msg.includes('temporarily')
+    );
   }
 
   private static buildSystemInstruction(
@@ -372,6 +412,16 @@ export class FirebaseAILogicService {
       };
     }
 
+    if (this.cooldownUntilMs > Date.now()) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'NETWORK_ERROR',
+        errorMessage: 'Cloud AI is briefly resting after repeated network errors; using calm local fallback.',
+      };
+    }
+
     if (!this.canMakeCloudRequest()) {
       return {
         ok: false,
@@ -411,12 +461,26 @@ export class FirebaseAILogicService {
           : '';
 
       const CLOUD_AI_TIMEOUT_MS = 8000;
-      const result = await Promise.race([
-        model.generateContent(`${historyPrefix}${anonymizedQuery}`),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('AI request timed out after 8000ms')), CLOUD_AI_TIMEOUT_MS)
-        ),
-      ]);
+      const invokeWithTimeout = () =>
+        Promise.race([
+          model.generateContent(`${historyPrefix}${anonymizedQuery}`),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('AI request timed out after 8000ms')), CLOUD_AI_TIMEOUT_MS)
+          ),
+        ]);
+
+      let result: any;
+      try {
+        result = await invokeWithTimeout();
+      } catch (firstErr: any) {
+        const firstClassified = this.classifyError(firstErr);
+        if (this.isTransientRetryableError(firstErr, firstClassified.reason)) {
+          await new Promise((r) => setTimeout(r, 350));
+          result = await invokeWithTimeout();
+        } else {
+          throw firstErr;
+        }
+      }
       const rawResponseText = result?.response?.text?.()?.trim() || '';
       const validated = this.validateAndSanitizeCloudResponse(rawResponseText);
 
@@ -430,9 +494,11 @@ export class FirebaseAILogicService {
         };
       }
 
-      // Clear transient block state on success
+      // Clear transient block state & cooldown on success
       this.runtimeBlockedReason = null;
       this.lastRuntimeErrorMessage = null;
+      this.consecutiveTransientFailures = 0;
+      this.cooldownUntilMs = 0;
 
       return {
         ok: true,
@@ -448,6 +514,11 @@ export class FirebaseAILogicService {
       ) {
         this.runtimeBlockedReason = classified.reason;
         this.lastRuntimeErrorMessage = classified.message;
+      } else if (classified.reason === 'NETWORK_ERROR') {
+        this.consecutiveTransientFailures += 1;
+        if (this.consecutiveTransientFailures >= 2) {
+          this.cooldownUntilMs = Date.now() + 15_000;
+        }
       }
 
       return {
@@ -514,6 +585,16 @@ export class FirebaseAILogicService {
         latencyMs: Date.now() - startTime,
         blockedReason: status.blockedReason || 'PERMISSION_DENIED',
         errorMessage: status.statusMessage,
+      };
+    }
+
+    if (this.cooldownUntilMs > Date.now()) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'NETWORK_ERROR',
+        errorMessage: 'Cloud AI is briefly resting after repeated network errors; using calm local fallback.',
       };
     }
 
@@ -769,6 +850,16 @@ export class FirebaseAILogicService {
         latencyMs: Date.now() - startTime,
         blockedReason: status.blockedReason || 'PERMISSION_DENIED',
         errorMessage: status.statusMessage,
+      };
+    }
+
+    if (this.cooldownUntilMs > Date.now()) {
+      return {
+        ok: false,
+        modelUsed: status.modelName,
+        latencyMs: Date.now() - startTime,
+        blockedReason: 'NETWORK_ERROR',
+        errorMessage: 'Cloud AI is briefly resting after repeated network errors; using calm local fallback.',
       };
     }
 
