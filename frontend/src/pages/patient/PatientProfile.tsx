@@ -184,12 +184,12 @@ export const PatientProfile: React.FC = () => {
         data-testid="multilingual-settings-card"
         className="bg-white rounded-3xl p-5 border border-purple-100 shadow-soft-purple space-y-4"
       >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2 text-sm font-bold text-saksham-darkText">
-            <Globe className="w-4 h-4 text-purple-600" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 text-sm font-bold text-saksham-darkText min-w-0">
+            <Globe className="w-4 h-4 text-purple-600 shrink-0" />
             <span>{t('profile.lang_voice_settings_title')}</span>
           </div>
-          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-200 border border-purple-200 dark:border-purple-800 whitespace-nowrap shrink-0">
             {t(`profile.script_${languageMeta.script.toLowerCase()}`) !== `profile.script_${languageMeta.script.toLowerCase()}`
               ? t(`profile.script_${languageMeta.script.toLowerCase()}`)
               : languageMeta.script}{' '}

@@ -311,25 +311,25 @@ export const DoctorDashboard: React.FC = () => {
     <div className="pb-24 pt-6 px-4 max-w-4xl mx-auto space-y-6">
       {/* Demonstration Banner */}
       {isDemoAllowed && (
-        <div data-testid="doctor-demo-badge" className="bg-blue-50 border border-blue-200 text-blue-900 rounded-2xl px-4 py-2.5 text-xs font-medium flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
+        <div data-testid="doctor-demo-badge" className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-100 rounded-2xl px-4 py-2.5 text-xs font-medium flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
             <span>{t('doctor.demo_badge')}</span>
           </div>
-          <span className="text-2xs bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider">{ui.localSandbox}</span>
+          <span className="text-2xs bg-blue-100 dark:bg-blue-900/70 text-blue-800 dark:text-blue-200 font-semibold px-2.5 py-0.5 rounded-full uppercase tracking-wider whitespace-nowrap shrink-0">{ui.localSandbox}</span>
         </div>
       )}
 
       {/* Header */}
       <div className="bg-gradient-to-r from-blue-800 to-indigo-700 rounded-3xl p-6 text-white shadow-md">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2 text-blue-200 text-xs font-bold uppercase tracking-wider mb-1">
-            <Stethoscope className="w-4 h-4" />
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+          <div className="flex items-center space-x-2 text-blue-200 text-xs font-bold uppercase tracking-wider">
+            <Stethoscope className="w-4 h-4 shrink-0" />
             <span>{t('doctor.dashboard_title')}</span>
           </div>
           {assignment.isAssigned && (
-            <div className="flex items-center space-x-1 text-2xs text-emerald-200 bg-white/10 px-2.5 py-1 rounded-full font-semibold border border-white/20">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+            <div className="inline-flex items-center space-x-1.5 text-[11px] text-emerald-200 bg-white/10 px-2.5 py-1 rounded-full font-semibold border border-white/20 whitespace-nowrap shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
               <span>{t('doctor.verified_link')}</span>
             </div>
           )}

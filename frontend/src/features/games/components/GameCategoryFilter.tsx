@@ -42,7 +42,7 @@ export const GameCategoryFilter: React.FC<GameCategoryFilterProps> = ({
 
   return (
     <div
-      className="flex items-center space-x-2 overflow-x-auto pb-2 scrollbar-none"
+      className="flex flex-wrap items-center gap-2 pb-1"
       role="tablist"
       aria-label={t('games.categories_aria')}
     >
@@ -56,10 +56,10 @@ export const GameCategoryFilter: React.FC<GameCategoryFilterProps> = ({
             role="tab"
             aria-selected={isActive}
             onClick={() => onSelectCategory(cat.id)}
-            className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all flex-shrink-0 shadow-2xs ${
+            className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all shadow-2xs cursor-pointer ${
               isActive
-                ? 'bg-purple-600 text-white shadow-sm ring-2 ring-purple-300'
-                : 'bg-white text-purple-900 border border-purple-200 hover:bg-lavender-50'
+                ? 'bg-purple-600 text-white shadow-sm ring-2 ring-purple-300 dark:ring-purple-500/50'
+                : 'bg-white dark:bg-slate-800 text-purple-900 dark:text-purple-200 border border-purple-200 dark:border-slate-700 hover:bg-lavender-50 dark:hover:bg-slate-700'
             }`}
           >
             <Icon className="w-3.5 h-3.5" />

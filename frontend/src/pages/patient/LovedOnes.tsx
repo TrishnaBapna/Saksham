@@ -287,16 +287,16 @@ export const LovedOnes: React.FC = () => {
       )}
 
       {/* View Mode Toggle: Family Album vs Relational Memory Graph */}
-      <div className="flex bg-purple-50/80 p-1 rounded-2xl border border-purple-200" role="tablist" aria-label={t('loved_ones.tab_album')}>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 bg-purple-50/80 dark:bg-slate-800/70 p-1.5 rounded-2xl border border-purple-200 dark:border-slate-700" role="tablist" aria-label={t('loved_ones.tab_album')}>
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'album'}
           onClick={() => setActiveTab('album')}
-          className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] flex items-center justify-center gap-1.5 text-center ${
             activeTab === 'album'
-              ? 'bg-white text-purple-900 shadow-sm border border-purple-200'
-              : 'text-purple-700 hover:text-purple-900'
+              ? 'bg-white dark:bg-slate-900 text-purple-900 dark:text-purple-100 shadow-sm border border-purple-200 dark:border-slate-600'
+              : 'text-purple-700 dark:text-purple-300 hover:text-purple-900 dark:hover:text-white'
           }`}
         >
           <span>👨‍👩‍👧 {t('loved_ones.tab_album')}</span>
@@ -306,10 +306,10 @@ export const LovedOnes: React.FC = () => {
           role="tab"
           aria-selected={activeTab === 'graph'}
           onClick={() => setActiveTab('graph')}
-          className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] flex items-center justify-center gap-1.5 text-center ${
             activeTab === 'graph'
-              ? 'bg-white text-purple-900 shadow-sm border border-purple-200'
-              : 'text-purple-700 hover:text-purple-900'
+              ? 'bg-white dark:bg-slate-900 text-purple-900 dark:text-purple-100 shadow-sm border border-purple-200 dark:border-slate-600'
+              : 'text-purple-700 dark:text-purple-300 hover:text-purple-900 dark:hover:text-white'
           }`}
         >
           <span>🕸️ {t('loved_ones.tab_graph')}</span>
@@ -319,10 +319,10 @@ export const LovedOnes: React.FC = () => {
           role="tab"
           aria-selected={activeTab === 'timeline'}
           onClick={() => setActiveTab('timeline')}
-          className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] flex items-center justify-center gap-1.5 ${
+          className={`py-2.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] flex items-center justify-center gap-1.5 text-center ${
             activeTab === 'timeline'
-              ? 'bg-white text-purple-900 shadow-sm border border-purple-200'
-              : 'text-purple-700 hover:text-purple-900'
+              ? 'bg-white dark:bg-slate-900 text-purple-900 dark:text-purple-100 shadow-sm border border-purple-200 dark:border-slate-600'
+              : 'text-purple-700 dark:text-purple-300 hover:text-purple-900 dark:hover:text-white'
           }`}
         >
           <span>📜 {t('loved_ones.tab_timeline')}</span>
@@ -432,13 +432,13 @@ export const LovedOnes: React.FC = () => {
           ) : (
             <div id="family-recall-section" className="space-y-2">
               {/* Section Heading & Focus Action */}
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center space-x-2">
-                  <h3 className="text-xs sm:text-sm font-bold text-purple-950 flex items-center gap-1.5">
-                    <Brain className="w-4 h-4 text-purple-600" />
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-purple-950 dark:text-purple-100 flex items-center gap-1.5">
+                    <Brain className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
                     <span>{t('loved_ones.quiz_header_title')}</span>
                   </h3>
-                  <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 px-2 py-0.5 rounded-full border border-rose-200">
+                  <span className="text-[10px] font-bold text-rose-700 dark:text-rose-200 bg-rose-100/90 dark:bg-rose-950/60 px-2.5 py-0.5 rounded-full border border-rose-200 dark:border-rose-800 whitespace-nowrap">
                     {t('loved_ones.quiz_badge')}
                   </span>
                 </div>
@@ -448,7 +448,7 @@ export const LovedOnes: React.FC = () => {
                     const el = document.getElementById('family-recall-card');
                     el?.scrollIntoView?.({ behavior: 'smooth' });
                   }}
-                  className="px-2.5 py-1 rounded-xl bg-purple-50 text-purple-800 hover:bg-purple-100 border border-purple-200 text-xs font-bold transition flex items-center space-x-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-purple-50 dark:bg-slate-800 text-purple-800 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-slate-700 border border-purple-200 dark:border-slate-700 text-xs font-bold transition inline-flex items-center space-x-1 cursor-pointer whitespace-nowrap"
                   aria-label={t('loved_ones.quiz_start')}
                   title={getLovedOneModalUi(language).focusRecallTitle}
                 >

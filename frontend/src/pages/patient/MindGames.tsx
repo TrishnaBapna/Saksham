@@ -801,24 +801,24 @@ export const MindGames: React.FC = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-              <div className="bg-white/10 rounded-2xl p-2.5 border border-white/15">
-                <span className="text-lg sm:text-xl font-black block leading-none">{totalXp}</span>
-                <span className="text-[10px] text-lavender-200 font-semibold mt-0.5 block">{t('games.xp_earned')}</span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1 text-center">
+              <div className="bg-white/10 rounded-2xl p-3 border border-white/15 flex flex-col items-center justify-center min-w-0">
+                <span className="text-lg sm:text-xl font-black block leading-tight">{totalXp}</span>
+                <span className="text-[11px] text-lavender-200 font-semibold mt-0.5 block">{t('games.xp_earned')}</span>
               </div>
 
-              <div className="bg-white/10 rounded-2xl p-2.5 border border-white/15">
-                <span className="text-lg sm:text-xl font-black block leading-none">{dailyCount} / 3</span>
-                <span className="text-[10px] text-lavender-200 font-semibold mt-0.5 block">{t('games.todays_goal')}</span>
+              <div className="bg-white/10 rounded-2xl p-3 border border-white/15 flex flex-col items-center justify-center min-w-0">
+                <span className="text-lg sm:text-xl font-black block leading-tight">{dailyCount} / 3</span>
+                <span className="text-[11px] text-lavender-200 font-semibold mt-0.5 block">{t('games.todays_goal')}</span>
               </div>
 
-              <div className="bg-white/10 rounded-2xl p-2.5 border border-white/15">
-                <span className="text-lg sm:text-xl font-black block leading-none capitalize">
+              <div className="col-span-2 sm:col-span-1 bg-white/10 rounded-2xl p-3 border border-white/15 flex flex-col items-center justify-center min-w-0">
+                <span className="text-base sm:text-xl font-black block leading-tight capitalize break-words">
                   {t(`games.pacing_${currentPacing}`) !== `games.pacing_${currentPacing}`
                     ? t(`games.pacing_${currentPacing}`)
                     : currentPacing}
                 </span>
-                <span className="text-[10px] text-lavender-200 font-semibold mt-0.5 block">{t('games.active_pacing')}</span>
+                <span className="text-[11px] text-lavender-200 font-semibold mt-0.5 block">{t('games.active_pacing')}</span>
               </div>
             </div>
 

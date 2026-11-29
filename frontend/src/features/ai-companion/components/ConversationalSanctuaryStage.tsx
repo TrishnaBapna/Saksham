@@ -1369,18 +1369,18 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
       className={`rounded-3xl p-5 md:p-7 transition-all duration-300 shadow-soft-purple border ${
         highContrast
           ? 'bg-neutral-950 text-white border-4 border-amber-400'
-          : 'bg-gradient-to-br from-lavender-100 via-purple-50 to-pink-50/40 text-slate-900 border-purple-200/90'
+          : 'bg-gradient-to-br from-lavender-100 via-purple-50 to-pink-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/60 text-slate-900 dark:text-slate-100 border-purple-200/90 dark:border-slate-700'
       } ${className}`}
       dir={isRTL ? 'rtl' : 'ltr'}
       aria-label={ui.companionHeading}
     >
       {/* Sanctuary Top Bar: Branding & Ambient Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-purple-200/60 mb-5">
-        <div className="flex items-center space-x-2 min-w-0">
-          <Sparkles className="w-5 h-5 text-purple-600 shrink-0" />
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-purple-200/60 dark:border-slate-700/70 mb-5">
+        <div className="flex items-start space-x-2.5 min-w-0 flex-1">
+          <Sparkles className="w-5 h-5 text-purple-600 dark:text-purple-400 shrink-0 mt-1" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-extrabold text-base md:text-lg text-slate-900 font-heading">
+              <span className="font-extrabold text-base md:text-lg text-slate-900 dark:text-white font-heading">
                 {ui.companionHeading}
               </span>
               <span className="sr-only">{ui.companionHeading}</span>
@@ -1869,14 +1869,14 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
               </div>
 
               {/* Helpful Suggestion Chips */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
-                <span className="text-slate-500 font-semibold flex-shrink-0">{ui.tryAsking}</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-slate-500 dark:text-slate-400 font-semibold shrink-0">{ui.tryAsking}</span>
                 {suggestions.map((s, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => handleSendMessage(s.query)}
-                    className="flex-shrink-0 bg-white/90 hover:bg-white text-purple-700 px-3 py-1 rounded-full border border-purple-200 font-semibold transition-colors shadow-2xs cursor-pointer min-h-[30px]"
+                    className="bg-white/90 dark:bg-slate-800 hover:bg-white dark:hover:bg-slate-700 text-purple-700 dark:text-purple-200 px-3 py-1.5 rounded-full border border-purple-200 dark:border-slate-700 font-semibold transition-colors shadow-2xs cursor-pointer min-h-[32px] text-left"
                   >
                     {s.label}
                   </button>

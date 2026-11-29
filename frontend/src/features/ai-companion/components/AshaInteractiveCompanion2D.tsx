@@ -921,7 +921,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           role="button"
           tabIndex={0}
           onKeyDown={(e) => e.key === 'Enter' && handleFaceClick()}
-          className={`relative w-full max-w-[240px] sm:max-w-[260px] aspect-square rounded-3xl overflow-hidden cursor-pointer group flex items-center justify-center p-2 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] ${
+          className={`relative w-full max-w-[250px] sm:max-w-[270px] rounded-3xl overflow-hidden cursor-pointer group flex flex-col items-center justify-between p-3 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] ${
             highContrast
               ? 'border-4 border-amber-400 bg-neutral-950 shadow-none'
               : 'bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 dark:from-slate-900 dark:via-slate-900/95 dark:to-indigo-950/90 border border-purple-200/80 dark:border-slate-700 shadow-soft-purple'
@@ -929,44 +929,48 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           title={sanctuaryStatusLabels?.tapTitle || 'Tap Asha face to say hello'}
           aria-label={sanctuaryStatusLabels?.ariaLabel || 'Asha 2D Face Companion'}
         >
-          {canvasUnavailable ? (
-            <div className="flex flex-col items-center justify-center text-center p-4 space-y-2 pointer-events-none">
-              <div className="w-20 h-20 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-soft-purple">
-                <Sparkles className="w-10 h-10" aria-hidden="true" />
-              </div>
-              <span className="text-sm font-bold text-purple-900 dark:text-purple-100">
-                Asha Companion
-              </span>
-            </div>
-          ) : (
-            <canvas
-              ref={canvasRef}
-              width={400}
-              height={400}
-              data-testid="asha-interactive-canvas"
-              className="w-full h-full object-contain select-none pointer-events-none"
-            />
-          )}
-
-          {/* Sanctuary Floating Status Badge */}
-          <div className="absolute top-3 left-3 flex items-center pointer-events-none">
+          {/* Sanctuary Top Status Badge */}
+          <div className="w-full flex items-center justify-start pointer-events-none mb-1">
             <div
-              className={`backdrop-blur-md px-2.5 py-1 rounded-full text-xs font-bold shadow-2xs flex items-center gap-1.5 ${
+              className={`backdrop-blur-md px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-2xs inline-flex items-center gap-1.5 ${
                 highContrast
                   ? 'bg-amber-400 text-black border border-black'
-                  : 'bg-white/90 border border-purple-200 text-purple-900'
+                  : 'bg-white/90 dark:bg-slate-800/90 border border-purple-200 dark:border-slate-600 text-purple-900 dark:text-purple-100'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <span>{activeBadgeName}</span>
             </div>
           </div>
 
+          <div className="w-full aspect-square flex items-center justify-center">
+            {canvasUnavailable ? (
+              <div className="flex flex-col items-center justify-center text-center p-4 space-y-2 pointer-events-none">
+                <div className="w-20 h-20 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-soft-purple">
+                  <Sparkles className="w-10 h-10" aria-hidden="true" />
+                </div>
+                <span className="text-sm font-bold text-purple-900 dark:text-purple-100">
+                  Asha Companion
+                </span>
+              </div>
+            ) : (
+              <canvas
+                ref={canvasRef}
+                width={400}
+                height={400}
+                data-testid="asha-interactive-canvas"
+                className="w-full h-full object-contain select-none pointer-events-none"
+              />
+            )}
+          </div>
+
           {/* Expression / Interaction State Badge */}
-          <div className="absolute bottom-3 text-center pointer-events-none px-2">
+          <div className="w-full text-center pointer-events-none pt-1">
             <span
-              className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full backdrop-blur-sm opacity-90 shadow-2xs ${
-                highContrast ? 'bg-amber-400 text-black' : 'bg-black/60 text-white'
+              className={`inline-block text-[11px] font-semibold px-3 py-1 rounded-full backdrop-blur-sm shadow-2xs ${
+                highContrast
+                  ? 'bg-amber-400 text-black'
+                  : 'bg-slate-900/75 dark:bg-slate-800/95 text-white border border-white/10'
               }`}
             >
               {activeStatusText}
@@ -978,54 +982,56 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
   }
 
   return (
-    <div className={`flex flex-col md:flex-row gap-6 items-center justify-center ${className}`}>
+    <div className={`max-w-5xl w-full mx-auto grid grid-cols-1 md:grid-cols-12 gap-6 items-center ${className}`}>
       {/* Face-Only Interactive Companion Viewport */}
-      <div className="flex-1 flex flex-col items-center justify-center w-full max-w-[360px]">
+      <div className={`${showControls ? 'md:col-span-5' : 'md:col-span-12'} flex flex-col items-center justify-center w-full max-w-[380px] mx-auto`}>
         <div
           onMouseMove={handleMouseMove}
           onClick={handleFaceClick}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => e.key === 'Enter' && handleFaceClick()}
-          className="relative w-full aspect-square rounded-3xl bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 dark:from-slate-900 dark:via-slate-900/95 dark:to-indigo-950/90 border border-purple-200/80 dark:border-slate-700 shadow-soft-purple overflow-hidden cursor-pointer group flex items-center justify-center p-3"
+          className="relative w-full rounded-3xl bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 dark:from-slate-900 dark:via-slate-900/95 dark:to-indigo-950/90 border border-purple-200/80 dark:border-slate-700 shadow-soft-purple overflow-hidden cursor-pointer group flex flex-col items-center justify-between p-4 gap-2"
           title="Tap Asha face to smile • Move cursor to guide gaze"
           aria-label="Asha 2D Face Companion"
         >
-          {canvasUnavailable ? (
-            <div className="flex flex-col items-center justify-center text-center p-4 space-y-2 pointer-events-none">
-              <div className="w-24 h-24 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-soft-purple">
-                <Sparkles className="w-12 h-12" aria-hidden="true" />
-              </div>
-              <span className="text-sm font-bold text-purple-900 dark:text-purple-100">
-                Asha Companion
-              </span>
-            </div>
-          ) : (
-            <canvas
-              ref={canvasRef}
-              width={400}
-              height={400}
-              data-testid="asha-interactive-canvas"
-              className="w-full h-full object-contain select-none pointer-events-none"
-            />
-          )}
-
           {/* Top Status Badges */}
-          <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
-            <div className="bg-white/90 backdrop-blur-md px-3 py-1 rounded-full border border-purple-200 text-xs font-bold text-purple-900 shadow-2xs flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="w-full flex items-center justify-between gap-2 pointer-events-none">
+            <div className="bg-white/90 dark:bg-slate-800/90 backdrop-blur-md px-3 py-1 rounded-full border border-purple-200 dark:border-slate-600 text-xs font-bold text-purple-900 dark:text-purple-100 shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <span>Asha 2D Face</span>
             </div>
 
-            <div className="bg-white/90 backdrop-blur-md px-2.5 py-1 rounded-full border border-purple-200 text-xs font-bold text-gray-700 shadow-2xs flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-purple-600" />
+            <div className="bg-white/90 dark:bg-slate-800/90 backdrop-blur-md px-2.5 py-1 rounded-full border border-purple-200 dark:border-slate-600 text-xs font-bold text-gray-700 dark:text-slate-200 shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Activity className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
               <span>{fps} FPS</span>
             </div>
           </div>
 
+          <div className="w-full aspect-square flex items-center justify-center">
+            {canvasUnavailable ? (
+              <div className="flex flex-col items-center justify-center text-center p-4 space-y-2 pointer-events-none">
+                <div className="w-24 h-24 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-soft-purple">
+                  <Sparkles className="w-12 h-12" aria-hidden="true" />
+                </div>
+                <span className="text-sm font-bold text-purple-900 dark:text-purple-100">
+                  Asha Companion
+                </span>
+              </div>
+            ) : (
+              <canvas
+                ref={canvasRef}
+                width={400}
+                height={400}
+                data-testid="asha-interactive-canvas"
+                className="w-full h-full object-contain select-none pointer-events-none"
+              />
+            )}
+          </div>
+
           {/* Bottom Guide */}
-          <div className="absolute bottom-3 left-4 right-4 text-center pointer-events-none">
-            <span className="bg-black/60 backdrop-blur-sm text-white text-[11px] font-semibold px-3 py-1 rounded-full opacity-90 shadow-2xs">
+          <div className="w-full text-center pointer-events-none">
+            <span className="inline-block bg-slate-900/75 dark:bg-slate-800/95 backdrop-blur-sm text-white text-[11px] font-semibold px-3 py-1 rounded-full shadow-2xs border border-white/10">
               Tap Asha to smile • Lip-sync active during speech
             </span>
           </div>
@@ -1034,37 +1040,37 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
 
       {/* Face Companion Controls */}
       {showControls && (
-        <div className="w-full lg:w-96 flex flex-col gap-4 bg-white/95 backdrop-blur-md p-5 rounded-3xl border border-purple-100 shadow-soft-purple">
-          <div className="border-b border-gray-100 pb-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-extrabold text-base text-gray-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-purple-600" />
+        <div className="md:col-span-7 w-full max-w-[480px] mx-auto md:max-w-none flex flex-col gap-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-5 sm:p-6 rounded-3xl border border-purple-100 dark:border-slate-700 shadow-soft-purple">
+          <div className="border-b border-gray-100 dark:border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-extrabold text-base text-gray-900 dark:text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
                 <span>Companion Studio</span>
               </h3>
               <span
                 data-testid="asha-state-badge"
-                className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200"
+                className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-200 border border-purple-200 dark:border-purple-800 whitespace-nowrap"
               >
                 {curFaceBadge(currentExpression, activeFaceState, isSpeaking)}
               </span>
             </div>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
               Face-only dementia-friendly 2D companion • Provider: {speechProvider.name}
             </p>
           </div>
 
           {/* 1. Speech Synthesis & Lip-Sync */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-extrabold text-gray-800 flex items-center gap-1.5">
-                <Volume2 className="w-3.5 h-3.5 text-purple-600" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-extrabold text-gray-800 dark:text-slate-200 flex items-center gap-1.5">
+                <Volume2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
                 <span>Audio Speech & Lip-Sync</span>
               </label>
               {isSpeaking && (
                 <button
                   type="button"
                   onClick={() => stopSpeaking(true)}
-                  className="text-[11px] text-rose-600 font-bold hover:underline flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200"
+                  className="text-[11px] text-rose-600 dark:text-rose-300 font-bold hover:underline flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 cursor-pointer"
                 >
                   <VolumeX className="w-3 h-3" /> Stop Speech
                 </button>
@@ -1072,12 +1078,12 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
             </div>
 
             {speechError && (
-              <div className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+              <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl px-2.5 py-1.5">
                 Browser speech audio unavailable — visual lip-sync & text guidance remain active.
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {PHRASE_PRESETS.map((preset, idx) => (
                 <button
                   key={idx}
@@ -1086,15 +1092,15 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
                     setSelectedPhraseIndex(idx);
                     speakText(preset.text, preset.expression, preset.state);
                   }}
-                  className={`text-left p-2 rounded-xl border text-xs transition-all ${
+                  className={`text-left px-3 py-2.5 rounded-xl border text-xs transition-all cursor-pointer ${
                     isSpeaking && selectedPhraseIndex === idx
                       ? 'bg-purple-600 text-white border-purple-600 shadow-2xs font-bold'
-                      : 'bg-purple-50/60 hover:bg-purple-100/70 border-purple-100 text-gray-800 font-medium'
+                      : 'bg-purple-50/60 dark:bg-slate-800/80 hover:bg-purple-100/70 dark:hover:bg-slate-700 border-purple-100 dark:border-slate-700 text-gray-800 dark:text-slate-100 font-medium'
                   }`}
                 >
-                  <div className="font-bold flex items-center justify-between">
+                  <div className="font-bold flex items-center justify-between gap-2">
                     <span>{preset.label}</span>
-                    <Play className="w-2.5 h-2.5 opacity-80" />
+                    <Play className="w-3 h-3 opacity-80 shrink-0" />
                   </div>
                 </button>
               ))}
@@ -1103,11 +1109,11 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
 
           {/* 2. Interaction States */}
           <div className="space-y-1.5">
-            <label className="text-xs font-extrabold text-gray-800 flex items-center gap-1.5">
-              <Heart className="w-3.5 h-3.5 text-purple-600" />
+            <label className="text-xs font-extrabold text-gray-800 dark:text-slate-200 flex items-center gap-1.5">
+              <Heart className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
               <span>Face Interaction State</span>
             </label>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {(
                 [
                   { id: 'idle', label: 'Idle', expr: 0 },
@@ -1128,10 +1134,10 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
                     setManualState(item.id);
                     setCurrentExpression(item.expr);
                   }}
-                  className={`py-1.5 px-2 rounded-xl border text-xs font-bold text-center transition ${
+                  className={`py-2 px-2.5 rounded-xl border text-xs font-bold text-center transition cursor-pointer ${
                     activeFaceState === item.id
                       ? 'bg-purple-600 text-white border-purple-600'
-                      : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-800'
+                      : 'bg-gray-50 dark:bg-slate-800 hover:bg-gray-100 dark:hover:bg-slate-700 border-gray-200 dark:border-slate-700 text-gray-800 dark:text-slate-100'
                   }`}
                 >
                   {item.label}
@@ -1142,8 +1148,8 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
 
           {/* 3. Facial Expression Selector */}
           <div className="space-y-1.5">
-            <label className="text-xs font-extrabold text-gray-800 flex items-center gap-1.5">
-              <Smile className="w-3.5 h-3.5 text-purple-600" />
+            <label className="text-xs font-extrabold text-gray-800 dark:text-slate-200 flex items-center gap-1.5">
+              <Smile className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
               <span>Facial Expression (15 Approved)</span>
             </label>
             <select
@@ -1154,7 +1160,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
                 setSpeechError(false);
                 setCurrentExpression(parseInt(e.target.value, 10));
               }}
-              className="w-full bg-gray-50 border border-gray-200 focus:border-purple-500 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 outline-none transition"
+              className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 focus:border-purple-500 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 dark:text-slate-100 outline-none transition"
             >
               {EXPRESSIONS.map((expr) => (
                 <option key={expr.id} value={expr.id}>
@@ -1167,15 +1173,15 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           {/* 4. Mouth Visemes (Lip-Sync Shapes) */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-extrabold text-gray-800 flex items-center gap-1.5">
-                <MessageCircle className="w-3.5 h-3.5 text-purple-600" />
+              <label className="text-xs font-extrabold text-gray-800 dark:text-slate-200 flex items-center gap-1.5">
+                <MessageCircle className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
                 <span>Mouth Visemes (Lip-Sync Shapes)</span>
               </label>
-              <span className="text-[10px] font-bold text-purple-700 uppercase">
+              <span className="text-[11px] font-bold text-purple-700 dark:text-purple-300 uppercase">
                 {currentViseme}
               </span>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
+            <div className="grid grid-cols-3 gap-1.5">
               {(['neutral', 'aa', 'ee', 'ih', 'oh', 'oo'] as VisemeShape[]).map((vKey) => (
                 <button
                   key={vKey}
@@ -1184,10 +1190,10 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
                     stopSpeaking(false);
                     setCurrentViseme(vKey);
                   }}
-                  className={`py-1.5 px-1 text-[10px] font-extrabold rounded-lg border uppercase transition truncate ${
+                  className={`py-1.5 px-2 text-[11px] font-extrabold rounded-lg border uppercase transition cursor-pointer ${
                     currentViseme === vKey
                       ? 'bg-purple-600 text-white border-purple-600'
-                      : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700'
+                      : 'bg-gray-50 dark:bg-slate-800 hover:bg-gray-100 dark:hover:bg-slate-700 border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200'
                   }`}
                 >
                   {vKey}
@@ -1200,7 +1206,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           <button
             type="button"
             onClick={resetToNeutral}
-            className="mt-1 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold transition shadow-2xs"
+            className="mt-1 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 hover:bg-gray-100 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-200 text-xs font-bold transition shadow-2xs cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset to Calm Face</span>

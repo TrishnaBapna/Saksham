@@ -406,20 +406,20 @@ export const CaregiverDashboard: React.FC = () => {
     <div className="pb-24 pt-6 px-4 max-w-4xl mx-auto space-y-6">
       {/* Demonstration Banner */}
       {isExplicitLocalDemo() && (
-        <div data-testid="caregiver-demo-badge" className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl px-4 py-2.5 text-xs font-medium flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+        <div data-testid="caregiver-demo-badge" className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100 rounded-2xl px-4 py-2.5 text-xs font-medium flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0" />
             <span>{t('caregiver.demo_badge')}</span>
           </div>
-          <span className="text-2xs bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider">{ui.localSandbox}</span>
+          <span className="text-2xs bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 font-semibold px-2.5 py-0.5 rounded-full uppercase tracking-wider whitespace-nowrap shrink-0">{ui.localSandbox}</span>
         </div>
       )}
 
       {/* Header */}
       <div className="bg-gradient-to-r from-emerald-700 to-teal-600 rounded-3xl p-6 text-white shadow-md">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-2 text-emerald-200 text-xs font-bold uppercase tracking-wider mb-1">
-            <HeartHandshake className="w-4 h-4" />
+            <HeartHandshake className="w-4 h-4 shrink-0" />
             <span>{t('caregiver.dashboard_title')}</span>
           </div>
           {isSyncing && (
@@ -432,7 +432,10 @@ export const CaregiverDashboard: React.FC = () => {
         <h1 className="text-2xl font-bold">{t('caregiver.welcome_name', { name: currentUser?.displayName || 'Caregiver' })}</h1>
         <p className="text-xs md:text-sm text-emerald-100 mt-1">
           {t('caregiver.caring_for', { name: patientInfo.patientName })} •{' '}
-          <span className="capitalize">{patientInfo.relationshipStatus}</span> {t('caregiver.status_active')}
+          {patientInfo.relationshipStatus !== 'active' && (
+            <span className="capitalize">{patientInfo.relationshipStatus} </span>
+          )}
+          {t('caregiver.status_active')}
           {lastSyncTime && ` • ${t('caregiver.last_synced', { time: lastSyncTime })}`}
         </p>
       </div>

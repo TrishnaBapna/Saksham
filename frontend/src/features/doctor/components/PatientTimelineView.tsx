@@ -243,7 +243,7 @@ export const PatientTimelineView: React.FC<PatientTimelineViewProps> = ({
       )}
 
       {/* Category Filter Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <Filter className="w-3.5 h-3.5 text-gray-400 shrink-0 mr-1" />
         <button
           type="button"

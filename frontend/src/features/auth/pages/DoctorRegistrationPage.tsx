@@ -137,21 +137,21 @@ export const DoctorRegistrationPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-teal-50/40 flex items-center justify-center p-4 py-8">
-      <div className="max-w-lg w-full bg-white rounded-3xl p-6 md:p-8 border-2 border-blue-200 shadow-soft-purple">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-teal-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex items-center justify-center p-4 py-8">
+      <div className="max-w-lg w-full bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 md:p-8 border-2 border-blue-200 dark:border-slate-700 shadow-soft-purple">
         {/* Navigation */}
-        <div className="flex items-center justify-between gap-2 mb-5 pb-3 border-b border-blue-100">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-5 pb-3 border-b border-blue-100 dark:border-slate-800">
           <Link
             to="/login?role=doctor"
-            className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center space-x-1"
+            className="text-xs font-bold text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>{ui.regBackToDoctorSignIn}</span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <LanguageSwitcherPill />
-            <span className="text-[11px] font-bold text-blue-800 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 flex items-center space-x-1">
-              <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
+            <span className="text-[11px] font-bold text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 px-2.5 py-1 rounded-full border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+              <Stethoscope className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>{ui.regPhysicianAppBadge}</span>
             </span>
           </div>

@@ -275,9 +275,9 @@ export const CaregiverStepPatternDashboard: React.FC<CaregiverStepPatternDashboa
       </div>
 
       {/* 2. Routine Selector & Overview Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-200">
-        <div className="space-y-1">
-          <label htmlFor="routine-select" className="text-xs font-bold text-slate-700 block">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700">
+        <div className="space-y-1 min-w-0 flex-1">
+          <label htmlFor="routine-select" className="text-xs font-bold text-slate-700 dark:text-slate-200 block">
             {t('caregiver.step_select_routine')}
           </label>
           <select
@@ -285,7 +285,7 @@ export const CaregiverStepPatternDashboard: React.FC<CaregiverStepPatternDashboa
             data-testid="routine-selector"
             value={selectedRoutineId}
             onChange={(e) => setSelectedRoutineId(e.target.value)}
-            className="px-3.5 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs cursor-pointer min-w-[240px]"
+            className="w-full max-w-full sm:w-auto sm:min-w-[240px] px-3.5 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs cursor-pointer"
           >
             {routines.map((r) => (
               <option key={r.id} value={r.id}>

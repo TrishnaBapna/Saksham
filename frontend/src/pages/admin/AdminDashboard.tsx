@@ -294,13 +294,13 @@ export const AdminDashboard: React.FC = () => {
       {isDemo && (
         <div
           data-testid="admin-demo-badge"
-          className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl px-4 py-2.5 text-xs font-medium flex items-center justify-between"
+          className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-100 rounded-2xl px-4 py-2.5 text-xs font-medium flex flex-wrap items-center justify-between gap-2"
         >
-          <div className="flex items-center space-x-2">
-            <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse" />
+          <div className="flex items-center space-x-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse shrink-0" />
             <span>{t('admin.demo_badge')}</span>
           </div>
-          <span className="text-2xs bg-rose-100 text-rose-800 font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider">
+          <span className="text-2xs bg-rose-100 dark:bg-rose-900/70 text-rose-800 dark:text-rose-200 font-semibold px-2.5 py-0.5 rounded-full uppercase tracking-wider whitespace-nowrap shrink-0">
             {ui.localSandbox}
           </span>
         </div>
@@ -363,7 +363,7 @@ export const AdminDashboard: React.FC = () => {
           <div className="text-[11px] font-bold text-teal-800 uppercase">{govUi.statCaregivers}</div>
           <div className="text-2xl font-black text-teal-950 mt-0.5">{metrics.caregivers}</div>
         </div>
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5">
+        <div className="col-span-2 sm:col-span-1 bg-rose-50 border border-rose-200 rounded-2xl p-3.5">
           <div className="text-[11px] font-bold text-rose-800 uppercase">{govUi.statRestricted}</div>
           <div className="text-2xl font-black text-rose-950 mt-0.5">{metrics.restricted}</div>
         </div>
