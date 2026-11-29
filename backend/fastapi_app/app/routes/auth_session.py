@@ -13,8 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
 from ..config import get_settings
+from ..rate_limit import auth_rate_limit, default_rate_limit, limiter, logout_rate_limit
 from ..security.firebase_auth import AuthenticatedUser, get_current_user
-from ..security.rate_limit import enforce_rate_limit
 from ..services.redis_session import SessionStoreUnavailableError, session_store
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -41,7 +41,8 @@ def _set_session_cookie(response: Response, sid: str) -> None:
     )
 
 
-@router.post("/session", response_model=SessionResponse, dependencies=[Depends(enforce_rate_limit)])
+@router.post("/session", response_model=SessionResponse)
+@limiter.limit(auth_rate_limit)
 async def create_hybrid_session(
     request: Request,
     response: Response,
@@ -71,7 +72,8 @@ async def create_hybrid_session(
     )
 
 
-@router.post("/session/rotate", response_model=SessionResponse, dependencies=[Depends(enforce_rate_limit)])
+@router.post("/session/rotate", response_model=SessionResponse)
+@limiter.limit(auth_rate_limit)
 async def rotate_hybrid_session(
     request: Request,
     response: Response,
@@ -110,6 +112,7 @@ async def rotate_hybrid_session(
 
 
 @router.get("/session/validate", response_model=SessionResponse)
+@limiter.limit(default_rate_limit)
 async def validate_hybrid_session(
     request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
@@ -145,7 +148,11 @@ async def validate_hybrid_session(
 
 
 @router.get("/me", response_model=SessionResponse)
-async def get_authenticated_me(user: AuthenticatedUser = Depends(get_current_user)):
+@limiter.limit(default_rate_limit)
+async def get_authenticated_me(
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
     return SessionResponse(
         authenticated=True,
         uid=user.uid,
@@ -156,6 +163,7 @@ async def get_authenticated_me(user: AuthenticatedUser = Depends(get_current_use
 
 
 @router.post("/logout")
+@limiter.limit(logout_rate_limit)
 async def logout_hybrid_session(request: Request, response: Response):
     settings = get_settings()
     sid = request.cookies.get(settings.session_cookie_name)

@@ -4,7 +4,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.security.rate_limit import rate_limiter
+from app.rate_limit import reset_rate_limiter_storage
 from app.services.ai_gateway import evaluate_safe_fallback, sanitize_user_prompt, validate_ai_output
 
 app = create_app()
@@ -49,7 +49,7 @@ def test_ai_gateway_endpoint_auth_validation_and_rate_limit():
     # Public access blocked
     assert client.post("/api/v1/ai/fallback", json={"message": "hello"}).status_code == 401
 
-    rate_limiter.reset()
+    reset_rate_limiter_storage()
     with patch(
         "app.security.firebase_auth.verify_firebase_id_token",
         return_value={"uid": "patient-eval-1"},
@@ -66,4 +66,4 @@ def test_ai_gateway_endpoint_auth_validation_and_rate_limit():
         ok_res = client.post("/api/v1/ai/fallback", json={"message": "नमस्ते", "language": "hi"}, headers=headers)
         assert ok_res.status_code == 200
         assert ok_res.json()["language"] == "hi"
-    rate_limiter.reset()
+    reset_rate_limiter_storage()

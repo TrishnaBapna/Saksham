@@ -5,8 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
+from app.config import Settings, get_settings
 from app.main import create_app
-from app.security.rate_limit import rate_limiter
+from app.rate_limit import build_limiter, get_client_ip, limiter, reset_rate_limiter_storage
 from app.services.redis_session import SessionStore
 
 
@@ -260,18 +261,97 @@ def test_ai_safe_fallback_and_emergency_escalation():
 
 
 def test_rate_limiter_enforces_429():
-    rate_limiter.reset()
-    rate_limiter.max_requests = 3
-    with patch(
-        "app.security.firebase_auth.verify_firebase_id_token",
-        return_value={"uid": "patient-uid-1"},
-    ), patch(
-        "app.security.firebase_auth.resolve_trusted_role",
-        return_value=("patient", "verified", "Demo Patient"),
-    ):
-        headers = {"Authorization": "Bearer valid-mocked-firebase-id-token-1234567890"}
-        for _ in range(3):
-            assert client.post("/api/v1/ai/fallback", json={"message": "hi"}, headers=headers).status_code == 200
-        assert client.post("/api/v1/ai/fallback", json={"message": "hi"}, headers=headers).status_code == 429
-    rate_limiter.max_requests = 60
-    rate_limiter.reset()
+    settings = get_settings()
+    orig_rpm = settings.rate_limit_requests_per_minute
+    settings.rate_limit_requests_per_minute = 12  # ai_fallback=3/min, auth=2/min, default=12/min
+    reset_rate_limiter_storage()
+    try:
+        with patch(
+            "app.security.firebase_auth.verify_firebase_id_token",
+            return_value={"uid": "patient-uid-1"},
+        ), patch(
+            "app.security.firebase_auth.resolve_trusted_role",
+            return_value=("patient", "verified", "Demo Patient"),
+        ):
+            headers = {"Authorization": "Bearer valid-mocked-firebase-id-token-1234567890"}
+            for _ in range(3):
+                assert client.post("/api/v1/ai/fallback", json={"message": "hi"}, headers=headers).status_code == 200
+            exceeded = client.post("/api/v1/ai/fallback", json={"message": "hi"}, headers=headers)
+            assert exceeded.status_code == 429
+            assert "Rate limit exceeded" in exceeded.text
+    finally:
+        settings.rate_limit_requests_per_minute = orig_rpm
+        reset_rate_limiter_storage()
+
+
+def test_slowapi_app_state_and_health_exemption():
+    assert app.state.limiter is limiter
+    reset_rate_limiter_storage()
+    # /health must remain exempt even across many rapid requests
+    for _ in range(70):
+        assert client.get("/health").status_code == 200
+
+
+def test_slowapi_auth_and_patient_routes_protected_and_isolated_by_ip():
+    settings = get_settings()
+    orig_rpm = settings.rate_limit_requests_per_minute
+    settings.rate_limit_requests_per_minute = 12  # auth=2/min, default=12/min
+    reset_rate_limiter_storage()
+    try:
+        with patch(
+            "app.security.firebase_auth.verify_firebase_id_token",
+            return_value={"uid": "patient-uid-1", "email": "patient@saksham.care"},
+        ), patch(
+            "app.security.firebase_auth.resolve_trusted_role",
+            return_value=("patient", "verified", "Demo Patient"),
+        ):
+            headers = {"Authorization": "Bearer valid-mocked-firebase-id-token-1234567890"}
+            # Auth session creation has stricter limit (2/min when rpm=12)
+            with patch("app.rate_limit.get_remote_address", return_value="198.51.100.1"):
+                assert client.post("/api/v1/auth/session", headers=headers).status_code == 200
+                assert client.post("/api/v1/auth/session", headers=headers).status_code == 200
+                assert client.post("/api/v1/auth/session", headers=headers).status_code == 429
+
+            # Independent client IP is not affected by first IP's limit
+            with patch("app.rate_limit.get_remote_address", return_value="198.51.100.2"):
+                assert client.post("/api/v1/auth/session", headers=headers).status_code == 200
+
+            # Patient overview route uses default limit (12/min when rpm=12)
+            with patch("app.rate_limit.get_remote_address", return_value="198.51.100.3"):
+                for _ in range(12):
+                    assert client.get("/api/v1/patient/overview", headers=headers).status_code == 200
+                assert client.get("/api/v1/patient/overview", headers=headers).status_code == 429
+    finally:
+        settings.rate_limit_requests_per_minute = orig_rpm
+        reset_rate_limiter_storage()
+
+
+def test_slowapi_proxy_header_trust_and_redis_fallback():
+    settings = get_settings()
+    orig_trusted = settings.trusted_proxy_ips
+    try:
+        # Without trusted_proxy_ips, arbitrary X-Forwarded-For is ignored
+        settings.trusted_proxy_ips = ""
+        fake_req = SimpleNamespace(
+            client=SimpleNamespace(host="198.51.100.50"),
+            headers={"x-forwarded-for": "203.0.113.99"},
+        )
+        assert get_client_ip(fake_req) == "198.51.100.50"
+
+        # With explicit trusted proxy configured, rightmost untrusted hop is used
+        settings.trusted_proxy_ips = "10.0.0.0/8"
+        proxied_req = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.5"),
+            headers={"x-forwarded-for": "203.0.113.77, 10.0.0.2"},
+        )
+        assert get_client_ip(proxied_req) == "203.0.113.77"
+    finally:
+        settings.trusted_proxy_ips = orig_trusted
+
+    # Configured Redis URL uses RedisStorage with in-memory fallback enabled
+    redis_limiter = build_limiter(
+        Settings(redis_url="redis://127.0.0.1:6399/0", rate_limit_requests_per_minute=60)
+    )
+    assert redis_limiter._in_memory_fallback_enabled is True
+    assert redis_limiter._fallback_storage is not None
+    assert "RedisStorage" in type(redis_limiter._storage).__name__

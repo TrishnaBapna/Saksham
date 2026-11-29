@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     # Rate limiting
     rate_limit_requests_per_minute: int = 60
+    trusted_proxy_ips: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -32,6 +33,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def trusted_proxy_list(self) -> List[str]:
+        return [p.strip() for p in self.trusted_proxy_ips.split(",") if p.strip()]
 
     @property
     def is_production(self) -> bool:

@@ -1,14 +1,16 @@
 """Health and capability inspection endpoints."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from ..config import get_settings
+from ..rate_limit import limiter
 from ..services.redis_session import session_store
 
 router = APIRouter(tags=["health"])
 
 
 @router.get("/health")
-async def health_check():
+@limiter.exempt
+async def health_check(request: Request):
     settings = get_settings()
     return {
         "status": "ok",
