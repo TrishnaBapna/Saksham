@@ -173,8 +173,8 @@ describe('SAKSHAM 2026 Phase 1: Asha Companion & Clinical Interaction Suite', ()
       // The 2D sanctuary canvas container is present
       const canvas = screen.getByTestId('asha-interactive-canvas');
       expect(canvas).toBeInTheDocument();
-      expect(canvas).toHaveAttribute('width', '800');
-      expect(canvas).toHaveAttribute('height', '1600');
+      expect(canvas).toHaveAttribute('width', '400');
+      expect(canvas).toHaveAttribute('height', '400');
 
       // 2D Live status badge is present
       expect(screen.getByText('Asha 2D')).toBeInTheDocument();

@@ -1567,6 +1567,7 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
                 <AshaInteractiveCompanion2D
                   mode="sanctuary"
                   externalExpression={expression}
+                  interactionState={isSpeakingActive ? 'speaking' : isLoading ? 'thinking' : undefined}
                   speechText={lastSpokenSpeech}
                   isSpeaking={isSpeakingActive}
                   language={effectiveSpeakLang}

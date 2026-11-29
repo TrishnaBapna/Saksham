@@ -3,8 +3,14 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { AshaDemoPage } from '../pages/demo/AshaDemoPage.js';
 import { AshaInteractiveCompanion2D } from '../features/ai-companion/components/AshaInteractiveCompanion2D.js';
+import {
+  getActiveSpeechProvider,
+  kokoroSpeechProvider,
+  webSpeechProvider,
+  wordToViseme,
+} from '../services/speechProvider.js';
 
-// Mock Canvas getContext
+// Mock Canvas getContext & SpeechSynthesis
 beforeEach(() => {
   HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
     clearRect: vi.fn(),
@@ -18,20 +24,27 @@ beforeEach(() => {
     fill: vi.fn(),
     stroke: vi.fn(),
     arc: vi.fn(),
+    moveTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
     measureText: vi.fn().mockReturnValue({ width: 50 }),
   }) as any;
 
-  // Mock SpeechSynthesis
   if (typeof window !== 'undefined') {
     window.speechSynthesis = {
       cancel: vi.fn(),
       speak: vi.fn(),
       getVoices: vi.fn().mockReturnValue([]),
     } as any;
+    (window as any).SpeechSynthesisUtterance = function MockUtterance(this: any, text: string) {
+      this.text = text;
+      this.lang = 'en-IN';
+      this.rate = 1;
+      this.pitch = 1;
+    };
   }
 });
 
-describe('Asha 2D Live Interactive Companion Demo', () => {
+describe('Asha 2D Face-Only Interactive Companion & SpeechProvider', () => {
   it('renders AshaDemoPage with live demo badges and header links', () => {
     render(
       <BrowserRouter>
@@ -46,18 +59,22 @@ describe('Asha 2D Live Interactive Companion Demo', () => {
     expect(screen.getByText('Back to Saksham')).toBeInTheDocument();
   });
 
-  it('renders AshaInteractiveCompanion2D canvas and diagnostic controls', () => {
+  it('renders face-only AshaInteractiveCompanion2D canvas (400x400) and controls', () => {
     render(
       <BrowserRouter>
         <AshaInteractiveCompanion2D showControls={true} />
       </BrowserRouter>
     );
 
-    expect(screen.getByText('Asha 2D Live')).toBeInTheDocument();
+    const canvas = screen.getByTestId('asha-interactive-canvas');
+    expect(canvas).toHaveAttribute('width', '400');
+    expect(canvas).toHaveAttribute('height', '400');
+    expect(screen.getByText('Asha 2D Face')).toBeInTheDocument();
     expect(screen.getByText('Companion Studio')).toBeInTheDocument();
+    expect(screen.getByText('Face Interaction State')).toBeInTheDocument();
     expect(screen.getByText('Facial Expression (15 Approved)')).toBeInTheDocument();
-    expect(screen.getByText('Gestures & Locomotion')).toBeInTheDocument();
     expect(screen.getByText('Mouth Visemes (Lip-Sync Shapes)')).toBeInTheDocument();
+    expect(screen.queryByText('Gestures & Locomotion')).not.toBeInTheDocument();
   });
 
   it('allows selecting expressions across all 15 approved expressions', () => {
@@ -68,52 +85,62 @@ describe('Asha 2D Live Interactive Companion Demo', () => {
     );
 
     const select = screen.getByRole('combobox');
-    expect(select).toBeInTheDocument();
-
-    // Change to Happy (id 1)
     fireEvent.change(select, { target: { value: '1' } });
     expect(screen.getByText('EXPR_02_HAPPY')).toBeInTheDocument();
 
-    // Change to Explaining (id 9)
     fireEvent.change(select, { target: { value: '9' } });
     expect(screen.getByText('EXPR_10_EXPLAINING')).toBeInTheDocument();
   });
 
-  it('triggers gestures and resets to neutral state', () => {
+  it('supports interaction states (listening, thinking, reassuring, reset)', () => {
     render(
       <BrowserRouter>
         <AshaInteractiveCompanion2D showControls={true} />
       </BrowserRouter>
     );
 
-    const waveBtn = screen.getByRole('button', { name: /👋 Wave/i });
-    fireEvent.click(waveBtn);
-    expect(screen.getByText('GESTURE_WAVE')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Listening' }));
+    expect(screen.getByText('STATE_LISTENING')).toBeInTheDocument();
 
-    const comfortBtn = screen.getByRole('button', { name: /💖 Comfort/i });
-    fireEvent.click(comfortBtn);
-    expect(screen.getByText('GESTURE_COMFORT')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Thinking' }));
+    expect(screen.getByText('STATE_THINKING')).toBeInTheDocument();
 
-    const resetBtn = screen.getByRole('button', { name: /Reset to Clean Neutral Companion/i });
-    fireEvent.click(resetBtn);
-    expect(screen.getByText('IDLE_BREATHING')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reassuring' }));
+    expect(screen.getByText('EXPR_05_REASSURING')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset to Calm Face/i }));
+    expect(screen.getByText('IDLE_CALM')).toBeInTheDocument();
   });
 
-  it('triggers speech synthesis presets with lip-sync modulation', () => {
+  it('triggers speech synthesis, handles interruption cleanly, and resets mouth to neutral', () => {
     render(
       <BrowserRouter>
-        <AshaInteractiveCompanion2D showControls={true} />
+        <AshaInteractiveCompanion2D showControls={true} language="hi" />
       </BrowserRouter>
     );
 
-    const greetingBtn = screen.getByText('Warm Greeting');
-    fireEvent.click(greetingBtn);
-
+    fireEvent.click(screen.getByText('Warm Greeting'));
     expect(screen.getByText('SPEECH_ACTIVE')).toBeInTheDocument();
     expect(window.speechSynthesis.speak).toHaveBeenCalled();
+
+    const stopBtn = screen.getByRole('button', { name: /Stop Speech/i });
+    fireEvent.click(stopBtn);
+    expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+    expect(screen.getByText('SPEECH_INTERRUPTED')).toBeInTheDocument();
   });
 
-  it('runs requestAnimationFrame loop, rebinds on mode change, and cleans up on unmount', () => {
+  it('evaluates Kokoro fallback, multilingual WebSpeechProvider, and viseme mapping', () => {
+    expect(kokoroSpeechProvider.isAvailable()).toBe(false);
+    expect(kokoroSpeechProvider.supportsLanguage('ta')).toBe(false);
+    expect(getActiveSpeechProvider('kokoro-onnx')).toBe(webSpeechProvider);
+    expect(webSpeechProvider.supportsLanguage('ta')).toBe(true);
+    expect(webSpeechProvider.supportsLanguage('sat')).toBe(true);
+    expect(wordToViseme('namaste')).toBe('aa');
+    expect(wordToViseme('hello')).toBe('ee');
+    expect(wordToViseme('home')).toBe('oh');
+  });
+
+  it('runs requestAnimationFrame loop with reducedMotion, rebinds on mode change, and cleans up', () => {
     const rafCallbacks: FrameRequestCallback[] = [];
     const rafSpy = vi
       .spyOn(window, 'requestAnimationFrame')
@@ -126,23 +153,22 @@ describe('Asha 2D Live Interactive Companion Demo', () => {
     try {
       const { rerender, unmount } = render(
         <BrowserRouter>
-          <AshaInteractiveCompanion2D mode="sanctuary" showControls={false} />
+          <AshaInteractiveCompanion2D mode="sanctuary" showControls={false} reducedMotion={true} />
         </BrowserRouter>
       );
 
       expect(screen.getByTestId('asha-interactive-canvas')).toBeInTheDocument();
       expect(rafSpy).toHaveBeenCalledTimes(1);
 
-      // Simulate one animation frame and confirm canvas draw methods were invoked
       rafCallbacks[0](16.7);
       const ctxMock = (HTMLCanvasElement.prototype.getContext as any).mock.results[0].value;
       expect(ctxMock.clearRect).toHaveBeenCalled();
       expect(ctxMock.arc).toHaveBeenCalled();
+      expect(ctxMock.quadraticCurveTo).toHaveBeenCalled();
 
-      // Re-rendering with a different mode mounts a new <canvas> and must rebind the loop
       rerender(
         <BrowserRouter>
-          <AshaInteractiveCompanion2D mode="standalone" showControls={false} />
+          <AshaInteractiveCompanion2D mode="standalone" showControls={false} reducedMotion={true} />
         </BrowserRouter>
       );
       expect(cancelSpy).toHaveBeenCalled();
@@ -156,7 +182,7 @@ describe('Asha 2D Live Interactive Companion Demo', () => {
     }
   });
 
-  it('falls back cleanly to static image when 2D canvas context is unavailable', () => {
+  it('falls back cleanly to accessible icon card when 2D canvas context is unavailable', () => {
     HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue(null) as any;
 
     render(
@@ -166,6 +192,6 @@ describe('Asha 2D Live Interactive Companion Demo', () => {
     );
 
     expect(screen.queryByTestId('asha-interactive-canvas')).not.toBeInTheDocument();
-    expect(screen.getByAltText('Asha Companion')).toBeInTheDocument();
+    expect(screen.getByText('Asha Companion')).toBeInTheDocument();
   });
 });
