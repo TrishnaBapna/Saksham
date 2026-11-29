@@ -162,149 +162,423 @@ function drawAshaFace(
   ctx.arc(cx, cy, 148 + pulse, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. Soft Back Hair Frame (Face-only silhouette, no body/clothes)
-  ctx.fillStyle = '#2E1A47';
+  // 2. Curly Chocolate-Plum Hair Mass, Top Bun & Accessories (Face-only, matching approved preview)
+  let hairFill: string | CanvasGradient = '#301C32';
+  if (typeof ctx.createRadialGradient === 'function') {
+    const hairGrad = ctx.createRadialGradient(cx - 10, cy - 40, 20, cx, cy, 150);
+    hairGrad.addColorStop(0, '#4A2E4B');
+    hairGrad.addColorStop(0.55, '#301C32');
+    hairGrad.addColorStop(1, '#221226');
+    hairFill = hairGrad;
+  }
+
+  // Back curly hair silhouette (rounded curl base behind chin)
+  ctx.fillStyle = hairFill;
   ctx.beginPath();
-  ctx.ellipse(cx, cy - 10, 118, 128, 0, 0, Math.PI * 2);
+  ctx.moveTo(cx - 92, cy - 38);
+  ctx.bezierCurveTo(cx - 126, cy - 16, cx - 132, cy + 38, cx - 110, cy + 72);
+  ctx.bezierCurveTo(cx - 124, cy + 84, cx - 108, cy + 112, cx - 82, cy + 108);
+  ctx.bezierCurveTo(cx - 72, cy + 122, cx - 46, cy + 118, cx - 38, cy + 104);
+  ctx.quadraticCurveTo(cx, cy + 112, cx + 38, cy + 104);
+  ctx.bezierCurveTo(cx + 46, cy + 118, cx + 72, cy + 122, cx + 82, cy + 108);
+  ctx.bezierCurveTo(cx + 108, cy + 112, cx + 124, cy + 84, cx + 110, cy + 72);
+  ctx.bezierCurveTo(cx + 132, cy + 38, cx + 126, cy - 16, cx + 92, cy - 38);
+  ctx.closePath();
   ctx.fill();
 
-  // 3. Warm Friendly Face Base
-  ctx.fillStyle = '#FED7BF';
+  // Curly side tips
+  ctx.strokeStyle = '#301C32';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.ellipse(cx, cy + 6, 102, 114, 0, 0, Math.PI * 2);
+  ctx.moveTo(cx - 108, cy + 58);
+  ctx.bezierCurveTo(cx - 128, cy + 74, cx - 120, cy + 104, cx - 96, cy + 102);
+  ctx.bezierCurveTo(cx - 106, cy + 112, cx - 86, cy + 124, cx - 68, cy + 110);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + 108, cy + 58);
+  ctx.bezierCurveTo(cx + 128, cy + 74, cx + 120, cy + 104, cx + 96, cy + 102);
+  ctx.bezierCurveTo(cx + 106, cy + 112, cx + 86, cy + 124, cx + 68, cy + 110);
+  ctx.stroke();
+
+  // Messy textured top bun
+  ctx.fillStyle = hairFill;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 124, 52, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3B233D';
+  ctx.beginPath();
+  ctx.ellipse(cx - 22, cy - 120, 24, 20, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + 22, cy - 120, 24, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#57365A';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(cx - 38, cy - 132);
+  ctx.bezierCurveTo(cx - 18, cy - 154, cx + 22, cy - 154, cx + 40, cy - 130);
+  ctx.stroke();
+  // Loose wispy curl loops on crown
+  ctx.strokeStyle = '#2D1A2E';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - 46, cy - 116);
+  ctx.bezierCurveTo(cx - 66, cy - 128, cx - 64, cy - 102, cx - 46, cy - 98);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + 46, cy - 116);
+  ctx.bezierCurveTo(cx + 66, cy - 128, cx + 64, cy - 102, cx + 46, cy - 98);
+  ctx.stroke();
+
+  // Tiny pink-lavender flower tucked beside bun
+  ctx.save();
+  ctx.translate(cx - 54, cy - 106);
+  ctx.rotate((-18 * Math.PI) / 180);
+  ctx.fillStyle = '#F472B6';
+  for (const [px, py] of [
+    [0, -8],
+    [8, -2],
+    [5, 7],
+    [-5, 7],
+    [-8, -2],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#FBBF24';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 2b. Soft Rounded Ears (Clean, no earrings)
+  ctx.fillStyle = '#E9A477';
+  ctx.beginPath();
+  ctx.ellipse(cx - 82, cy + 18, 14, 20, -0.17, 0, Math.PI * 2);
+  ctx.ellipse(cx + 82, cy + 18, 14, 20, 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#C87E55';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 84, cy + 10);
+  ctx.bezierCurveTo(cx - 88, cy + 16, cx - 86, cy + 25, cx - 80, cy + 26);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + 84, cy + 10);
+  ctx.bezierCurveTo(cx + 88, cy + 16, cx + 86, cy + 25, cx + 80, cy + 26);
+  ctx.stroke();
+
+  // 3. Heart-Shaped / Softly Rounded-Cheek, Tapered-Chin Face
+  if (typeof ctx.createRadialGradient === 'function') {
+    const skinGrad = ctx.createRadialGradient(cx, cy - 16, 12, cx, cy + 8, 112);
+    skinGrad.addColorStop(0, '#FCD3B4');
+    skinGrad.addColorStop(0.68, '#F5B98E');
+    skinGrad.addColorStop(1, '#E59E72');
+    ctx.fillStyle = skinGrad;
+  } else {
+    ctx.fillStyle = '#F5B98E';
+  }
+  ctx.beginPath();
+  ctx.moveTo(cx - 80, cy - 12);
+  ctx.bezierCurveTo(cx - 82, cy - 76, cx - 46, cy - 102, cx, cy - 102);
+  ctx.bezierCurveTo(cx + 46, cy - 102, cx + 82, cy - 76, cx + 80, cy - 12);
+  ctx.bezierCurveTo(cx + 82, cy + 38, cx + 56, cy + 74, cx + 22, cy + 90);
+  ctx.bezierCurveTo(cx + 8, cy + 96, cx - 8, cy + 96, cx - 22, cy + 90);
+  ctx.bezierCurveTo(cx - 56, cy + 74, cx - 82, cy + 38, cx - 80, cy - 12);
+  ctx.closePath();
   ctx.fill();
 
-  // Soft Forehead Hair Parting
-  ctx.fillStyle = '#2E1A47';
+  // 4. Soft Coral-Peach Cheek Blush
+  const cheekAlpha = faceState === 'happy' || faceState === 'reassuring' ? 0.48 : 0.34;
+  ctx.fillStyle = `rgba(242, 132, 120, ${cheekAlpha})`;
   ctx.beginPath();
-  ctx.arc(cx - 28, cy - 82, 58, Math.PI * 0.95, Math.PI * 1.92);
-  ctx.arc(cx + 28, cy - 82, 58, Math.PI * 1.08, Math.PI * 2.05);
+  ctx.ellipse(cx - 48, cy + 30, 22, 13, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + 48, cy + 30, 22, 13, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // 4. Warm Rosy Cheeks
-  const cheekAlpha = faceState === 'happy' || faceState === 'reassuring' ? 0.34 : 0.2;
-  ctx.fillStyle = `rgba(244, 114, 182, ${cheekAlpha})`;
+  // Center-parted curly bangs & framing locks
+  ctx.fillStyle = hairFill;
   ctx.beginPath();
-  ctx.ellipse(cx - 56, cy + 26, 20, 11, 0, 0, Math.PI * 2);
-  ctx.ellipse(cx + 56, cy + 26, 20, 11, 0, 0, Math.PI * 2);
+  ctx.moveTo(cx - 86, cy - 8);
+  ctx.bezierCurveTo(cx - 92, cy - 68, cx - 48, cy - 108, cx, cy - 104);
+  ctx.bezierCurveTo(cx - 24, cy - 78, cx - 44, cy - 44, cx - 72, cy - 12);
+  ctx.bezierCurveTo(cx - 80, cy + 14, cx - 84, cy + 42, cx - 78, cy + 66);
+  ctx.bezierCurveTo(cx - 92, cy + 44, cx - 94, cy + 14, cx - 86, cy - 8);
+  ctx.closePath();
   ctx.fill();
 
-  // 5. Expressive Eyebrows
+  ctx.beginPath();
+  ctx.moveTo(cx + 86, cy - 8);
+  ctx.bezierCurveTo(cx + 92, cy - 68, cx + 48, cy - 108, cx, cy - 104);
+  ctx.bezierCurveTo(cx + 24, cy - 78, cx + 44, cy - 44, cx + 72, cy - 12);
+  ctx.bezierCurveTo(cx + 80, cy + 14, cx + 84, cy + 42, cx + 78, cy + 66);
+  ctx.bezierCurveTo(cx + 92, cy + 44, cx + 94, cy + 14, cx + 86, cy - 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Wispy forehead curtain strands
+  ctx.fillStyle = '#38223A';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 102);
+  ctx.bezierCurveTo(cx - 14, cy - 82, cx - 20, cy - 56, cx - 8, cy - 38);
+  ctx.bezierCurveTo(cx - 22, cy - 54, cx - 28, cy - 78, cx - 14, cy - 100);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx + 2, cy - 102);
+  ctx.bezierCurveTo(cx + 18, cy - 80, cx + 26, cy - 52, cx + 16, cy - 34);
+  ctx.bezierCurveTo(cx + 30, cy - 52, cx + 34, cy - 76, cx + 18, cy - 100);
+  ctx.closePath();
+  ctx.fill();
+
+  // Signature parallel lavender hairpins
+  ctx.save();
+  ctx.translate(cx - 52, cy - 72);
+  ctx.rotate((32 * Math.PI) / 180);
+  ctx.strokeStyle = '#7C3AED';
+  ctx.lineWidth = 1;
+  if (typeof ctx.roundRect === 'function') {
+    ctx.fillStyle = '#A78BFA';
+    ctx.beginPath();
+    ctx.roundRect(-13, -4, 26, 6.5, 3.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#C4B5FD';
+    ctx.beginPath();
+    ctx.roundRect(-13, 5, 26, 6.5, 3.2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 5. Soft Arched Eyebrows
   const browY = cy - 32;
   const browLift =
     faceState === 'listening' ? -5 : faceState === 'happy' ? -4 : faceState === 'thinking' ? -3 : 0;
   const browTilt = faceState === 'reassuring' || faceState === 'error' ? 4 : 0;
 
-  ctx.strokeStyle = '#321922';
-  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = '#2B1822';
+  ctx.lineWidth = 5;
   ctx.lineCap = 'round';
-
-  // Left eyebrow
   ctx.beginPath();
-  ctx.moveTo(cx - 56, browY + browLift + browTilt);
-  ctx.quadraticCurveTo(cx - 38, browY - 7 + browLift, cx - 20, browY + browLift - browTilt * 0.5);
+  ctx.moveTo(cx - 52, browY + browLift + browTilt);
+  ctx.bezierCurveTo(
+    cx - 40,
+    browY - 8 + browLift,
+    cx - 26,
+    browY - 6 + browLift,
+    cx - 18,
+    browY - 1 + browLift - browTilt * 0.5
+  );
   ctx.stroke();
 
-  // Right eyebrow
   ctx.beginPath();
-  ctx.moveTo(cx + 20, browY + browLift - browTilt * 0.5);
-  ctx.quadraticCurveTo(cx + 38, browY - 7 + browLift, cx + 56, browY + browLift + browTilt);
+  ctx.moveTo(cx + 18, browY - 1 + browLift - browTilt * 0.5);
+  ctx.bezierCurveTo(
+    cx + 26,
+    browY - 6 + browLift,
+    cx + 40,
+    browY - 8 + browLift,
+    cx + 52,
+    browY + browLift + browTilt
+  );
   ctx.stroke();
 
-  // 6. Expressive Eyes (with natural blinking & subtle gaze)
-  const leftEyeX = cx - 38;
-  const rightEyeX = cx + 38;
-  const eyeY = cy - 6;
-  const pupilDx = faceState === 'thinking' ? 3 : Math.max(-4, Math.min(4, gazeX * 0.4));
-  const pupilDy = faceState === 'thinking' ? -3 : Math.max(-3, Math.min(3, gazeY * 0.4));
+  // 6. Large Expressive Rounded-Almond Hazel Eyes + Winged Lashes
+  const leftEyeX = cx - 35;
+  const rightEyeX = cx + 35;
+  const eyeY = cy - 4;
+  const pupilDx = faceState === 'thinking' ? 3 : Math.max(-3.5, Math.min(3.5, gazeX * 0.35));
+  const pupilDy = faceState === 'thinking' ? -3 : Math.max(-2.5, Math.min(2.5, gazeY * 0.35));
 
   if (isBlinking) {
-    ctx.strokeStyle = '#321922';
+    ctx.strokeStyle = '#1E1018';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(leftEyeX, eyeY + 2, 14, 0.12 * Math.PI, 0.88 * Math.PI);
+    ctx.arc(leftEyeX, eyeY + 2, 16, 0.12 * Math.PI, 0.88 * Math.PI);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(rightEyeX, eyeY + 2, 14, 0.12 * Math.PI, 0.88 * Math.PI);
+    ctx.arc(rightEyeX, eyeY + 2, 16, 0.12 * Math.PI, 0.88 * Math.PI);
     ctx.stroke();
   } else {
-    // Eye whites
+    // Sclera
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(leftEyeX, eyeY, 16, 17, 0, 0, Math.PI * 2);
-    ctx.ellipse(rightEyeX, eyeY, 16, 17, 0, 0, Math.PI * 2);
+    ctx.ellipse(leftEyeX, eyeY, 19, 19, 0, 0, Math.PI * 2);
+    ctx.ellipse(rightEyeX, eyeY, 19, 19, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Warm dark irises & pupils
-    ctx.fillStyle = '#2B1B3D';
+    // Warm hazel-brown iris
+    let irisFill: string | CanvasGradient = '#4A2614';
+    if (typeof ctx.createRadialGradient === 'function') {
+      const lGrad = ctx.createRadialGradient(
+        leftEyeX + pupilDx,
+        eyeY + pupilDy + 3,
+        2,
+        leftEyeX + pupilDx,
+        eyeY + pupilDy,
+        14
+      );
+      lGrad.addColorStop(0, '#8A4F2B');
+      lGrad.addColorStop(0.6, '#4A2614');
+      lGrad.addColorStop(1, '#2B140A');
+      irisFill = lGrad;
+    }
+    ctx.fillStyle = irisFill;
     ctx.beginPath();
-    ctx.arc(leftEyeX + pupilDx, eyeY + pupilDy, 9.5, 0, Math.PI * 2);
-    ctx.arc(rightEyeX + pupilDx, eyeY + pupilDy, 9.5, 0, Math.PI * 2);
+    ctx.arc(leftEyeX + pupilDx, eyeY + 2 + pupilDy, 13.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Gentle eye catchlights
+    if (typeof ctx.createRadialGradient === 'function') {
+      const rGrad = ctx.createRadialGradient(
+        rightEyeX + pupilDx,
+        eyeY + pupilDy + 3,
+        2,
+        rightEyeX + pupilDx,
+        eyeY + pupilDy,
+        14
+      );
+      rGrad.addColorStop(0, '#8A4F2B');
+      rGrad.addColorStop(0.6, '#4A2614');
+      rGrad.addColorStop(1, '#2B140A');
+      ctx.fillStyle = rGrad;
+    }
+    ctx.beginPath();
+    ctx.arc(rightEyeX + pupilDx, eyeY + 2 + pupilDy, 13.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pupil
+    ctx.fillStyle = '#1A0C06';
+    ctx.beginPath();
+    ctx.arc(leftEyeX + pupilDx, eyeY + 2 + pupilDy, 7, 0, Math.PI * 2);
+    ctx.arc(rightEyeX + pupilDx, eyeY + 2 + pupilDy, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dual crisp white catchlights
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(leftEyeX + pupilDx - 3, eyeY + pupilDy - 3, 3, 0, Math.PI * 2);
-    ctx.arc(rightEyeX + pupilDx - 3, eyeY + pupilDy - 3, 3, 0, Math.PI * 2);
+    ctx.arc(leftEyeX + pupilDx - 5, eyeY - 4 + pupilDy, 4.5, 0, Math.PI * 2);
+    ctx.arc(rightEyeX + pupilDx - 5, eyeY - 4 + pupilDy, 4.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.beginPath();
+    ctx.arc(leftEyeX + pupilDx + 5, eyeY + 7 + pupilDy, 2, 0, Math.PI * 2);
+    ctx.arc(rightEyeX + pupilDx + 5, eyeY + 7 + pupilDy, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Upper lash curve + winged outer lashes
+    ctx.strokeStyle = '#1E1018';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(leftEyeX - 20, eyeY);
+    ctx.bezierCurveTo(leftEyeX - 15, eyeY - 18, leftEyeX + 15, eyeY - 20, leftEyeX + 19, eyeY - 1);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(rightEyeX - 19, eyeY - 1);
+    ctx.bezierCurveTo(rightEyeX - 15, eyeY - 20, rightEyeX + 15, eyeY - 18, rightEyeX + 20, eyeY);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(leftEyeX - 19, eyeY - 2);
+    ctx.lineTo(leftEyeX - 26, eyeY - 9);
+    ctx.moveTo(leftEyeX - 16, eyeY - 8);
+    ctx.lineTo(leftEyeX - 22, eyeY - 14);
+    ctx.moveTo(rightEyeX + 19, eyeY - 2);
+    ctx.lineTo(rightEyeX + 26, eyeY - 9);
+    ctx.moveTo(rightEyeX + 16, eyeY - 8);
+    ctx.lineTo(rightEyeX + 22, eyeY - 14);
+    ctx.stroke();
   }
 
-  // 7. Gentle Nose Hint
-  ctx.strokeStyle = '#D99B7E';
-  ctx.lineWidth = 2.5;
+  // 7. Cute Tiny Button Nose
+  ctx.strokeStyle = '#D18862';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(cx, cy + 20, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.moveTo(cx - 4, cy + 24);
+  ctx.quadraticCurveTo(cx, cy + 28, cx + 4, cy + 24);
   ctx.stroke();
+  ctx.fillStyle = 'rgba(253, 225, 203, 0.7)';
+  ctx.beginPath();
+  ctx.arc(cx - 1.5, cy + 21, 2, 0, Math.PI * 2);
+  ctx.fill();
 
-  // 8. Animated Lip-Sync Mouth / Calm Smile
-  const mouthY = cy + 54;
-  ctx.strokeStyle = '#9D3C4E';
-  ctx.fillStyle = '#7F1D3A';
-  ctx.lineWidth = 4;
+  // 8. Gentle Warm Smile / Friendly Open Speaking Smile
+  const mouthY = cy + 50;
   ctx.lineCap = 'round';
 
-  if (viseme === 'aa') {
+  if (viseme === 'aa' || viseme === 'ee' || viseme === 'ih') {
+    const openH = viseme === 'ee' ? 14 : viseme === 'ih' ? 18 : 22;
+    const openW = viseme === 'ee' ? 25 : 23;
+    ctx.fillStyle = '#88293D';
+    ctx.strokeStyle = '#6E2030';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(cx, mouthY + 2, 18, 13, 0, 0, Math.PI * 2);
+    ctx.moveTo(cx - openW, mouthY - 4);
+    ctx.quadraticCurveTo(cx, mouthY - 6, cx + openW, mouthY - 4);
+    ctx.quadraticCurveTo(cx + openW - 2, mouthY + openH, cx, mouthY + openH + 1);
+    ctx.quadraticCurveTo(cx - openW + 2, mouthY + openH, cx - openW, mouthY - 4);
     ctx.fill();
     ctx.stroke();
-  } else if (viseme === 'oh') {
+
+    // Upper teeth arc
+    ctx.fillStyle = '#FFFDFB';
     ctx.beginPath();
-    ctx.ellipse(cx, mouthY + 2, 13, 14, 0, 0, Math.PI * 2);
+    ctx.moveTo(cx - (openW - 5), mouthY - 3);
+    ctx.quadraticCurveTo(cx, mouthY - 4, cx + (openW - 5), mouthY - 3);
+    ctx.quadraticCurveTo(cx + (openW - 8), mouthY + 4, cx, mouthY + 4);
+    ctx.quadraticCurveTo(cx - (openW - 8), mouthY + 4, cx - (openW - 5), mouthY - 3);
     ctx.fill();
-    ctx.stroke();
-  } else if (viseme === 'oo') {
+
+    // Warm tongue
+    ctx.fillStyle = '#E57373';
     ctx.beginPath();
-    ctx.ellipse(cx, mouthY + 2, 9, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, mouthY + openH - 6, 11, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-  } else if (viseme === 'ee' || viseme === 'ih') {
+  } else if (viseme === 'oh' || viseme === 'oo') {
+    const rx = viseme === 'oo' ? 9 : 13;
+    const ry = viseme === 'oo' ? 10 : 14;
+    ctx.fillStyle = '#88293D';
+    ctx.strokeStyle = '#6E2030';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.ellipse(cx, mouthY + 1, 22, viseme === 'ee' ? 7 : 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, mouthY + 6, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else {
-    // Neutral / Gentle Smile
+    // Gentle warm smile with tiny corner dimples
     const smileCurve =
       faceState === 'happy'
         ? 18
         : faceState === 'reassuring' || faceState === 'idle' || faceState === 'listening'
-          ? 12
+          ? 14
           : faceState === 'error' || faceState === 'interrupted'
-            ? 4
-            : 8;
+            ? 5
+            : 10;
+    ctx.strokeStyle = '#8C3B38';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 22, mouthY);
+    ctx.quadraticCurveTo(cx, mouthY + smileCurve, cx + 22, mouthY);
+    ctx.stroke();
+
+    // Tiny corner dimples
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(cx - 24, mouthY - 2);
-    ctx.quadraticCurveTo(cx, mouthY + smileCurve, cx + 24, mouthY - 2);
+    ctx.quadraticCurveTo(cx - 22, mouthY + 1, cx - 19, mouthY + 1);
+    ctx.moveTo(cx + 24, mouthY - 2);
+    ctx.quadraticCurveTo(cx + 22, mouthY + 1, cx + 19, mouthY + 1);
+    ctx.stroke();
+
+    // Subtle lower-lip shadow
+    ctx.strokeStyle = '#DC8D78';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 8, mouthY + smileCurve * 0.72 + 4);
+    ctx.quadraticCurveTo(cx, mouthY + smileCurve * 0.85 + 6, cx + 8, mouthY + smileCurve * 0.72 + 4);
     ctx.stroke();
   }
-
-  // Warm Bindi dot (subtle cultural identity)
-  ctx.fillStyle = '#BE123C';
-  ctx.beginPath();
-  ctx.arc(cx, cy - 30, 3.5, 0, Math.PI * 2);
-  ctx.fill();
 
   ctx.restore();
 }

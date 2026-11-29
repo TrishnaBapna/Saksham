@@ -25,6 +25,11 @@ beforeEach(() => {
     stroke: vi.fn(),
     arc: vi.fn(),
     moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    closePath: vi.fn(),
+    rotate: vi.fn(),
+    roundRect: vi.fn(),
+    bezierCurveTo: vi.fn(),
     quadraticCurveTo: vi.fn(),
     measureText: vi.fn().mockReturnValue({ width: 50 }),
   }) as any;
