@@ -18,7 +18,7 @@ export const AshaDemoPage: React.FC = () => {
   const ui = getPortalUi(language);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#FAF8FF] via-[#F3EDFF] to-[#E9DEFF] flex flex-col">
+    <div className="min-h-screen bg-gradient-to-b from-[#FAF8FF] via-[#F3EDFF] to-[#E9DEFF] dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 flex flex-col">
       {/* Demo Page Header */}
       <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-purple-100 px-4 md:px-8 py-3.5 shadow-xs">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">

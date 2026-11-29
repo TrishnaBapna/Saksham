@@ -39,7 +39,7 @@ describe('Asha 2D Live Interactive Companion Demo', () => {
       </BrowserRouter>
     );
 
-    expect(screen.getByText('Asha 2D Companion')).toBeInTheDocument();
+    expect(screen.getByText(/^Asha\s*2D$/i)).toBeInTheDocument();
     expect(screen.getByText('Live Demo')).toBeInTheDocument();
     expect(screen.getByText('Patient Sanctuary')).toBeInTheDocument();
     expect(screen.getByText('Caregiver Hub')).toBeInTheDocument();
@@ -111,5 +111,61 @@ describe('Asha 2D Live Interactive Companion Demo', () => {
 
     expect(screen.getByText('SPEECH_ACTIVE')).toBeInTheDocument();
     expect(window.speechSynthesis.speak).toHaveBeenCalled();
+  });
+
+  it('runs requestAnimationFrame loop, rebinds on mode change, and cleans up on unmount', () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      });
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    try {
+      const { rerender, unmount } = render(
+        <BrowserRouter>
+          <AshaInteractiveCompanion2D mode="sanctuary" showControls={false} />
+        </BrowserRouter>
+      );
+
+      expect(screen.getByTestId('asha-interactive-canvas')).toBeInTheDocument();
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+
+      // Simulate one animation frame and confirm canvas draw methods were invoked
+      rafCallbacks[0](16.7);
+      const ctxMock = (HTMLCanvasElement.prototype.getContext as any).mock.results[0].value;
+      expect(ctxMock.clearRect).toHaveBeenCalled();
+      expect(ctxMock.arc).toHaveBeenCalled();
+
+      // Re-rendering with a different mode mounts a new <canvas> and must rebind the loop
+      rerender(
+        <BrowserRouter>
+          <AshaInteractiveCompanion2D mode="standalone" showControls={false} />
+        </BrowserRouter>
+      );
+      expect(cancelSpy).toHaveBeenCalled();
+      expect(rafSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
+
+      unmount();
+      expect(cancelSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
+
+  it('falls back cleanly to static image when 2D canvas context is unavailable', () => {
+    HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue(null) as any;
+
+    render(
+      <BrowserRouter>
+        <AshaInteractiveCompanion2D mode="sanctuary" showControls={false} />
+      </BrowserRouter>
+    );
+
+    expect(screen.queryByTestId('asha-interactive-canvas')).not.toBeInTheDocument();
+    expect(screen.getByAltText('Asha Companion')).toBeInTheDocument();
   });
 });

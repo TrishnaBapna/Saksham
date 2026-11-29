@@ -9,11 +9,21 @@ from fastapi.testclient import TestClient
 from app.config import Settings, get_settings
 from app.main import create_app
 from app.rate_limit import build_limiter, get_client_ip, limiter, reset_rate_limiter_storage
+from app.security.abuse_guard import abuse_guard
 from app.services.redis_session import SessionStore
 
 
 app = create_app()
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_security_state():
+    abuse_guard.reset()
+    reset_rate_limiter_storage()
+    yield
+    abuse_guard.reset()
+    reset_rate_limiter_storage()
 
 
 def test_health_endpoint_and_security_headers():
@@ -388,3 +398,77 @@ def test_slowapi_redis_url_validation_tls_and_dev_fallback():
     for dev_url in ("", "http://localhost:6379/0", "redis:///0"):
         dev_limiter = build_limiter(Settings(app_env="development", redis_url=dev_url))
         assert "MemoryStorage" in type(dev_limiter._storage).__name__
+
+
+def test_pydantic_rejects_unexpected_fields_and_invalid_language():
+    abuse_guard.reset()
+    reset_rate_limiter_storage()
+    with patch(
+        "app.security.firebase_auth.verify_firebase_id_token",
+        return_value={"uid": "patient-uid-1"},
+    ), patch(
+        "app.security.firebase_auth.resolve_trusted_role",
+        return_value=("patient", "verified", "Demo Patient"),
+    ):
+        headers = {"Authorization": "Bearer valid-mocked-firebase-id-token-1234567890"}
+        # Unexpected extra field (e.g. role escalation attempt in body) rejected by ConfigDict(extra="forbid")
+        extra_res = client.post(
+            "/api/v1/ai/fallback",
+            json={"message": "hello", "language": "en", "role": "admin"},
+            headers=headers,
+        )
+        assert extra_res.status_code == 422
+
+        # Invalid language format rejected by pattern constraint
+        bad_lang_res = client.post(
+            "/api/v1/ai/fallback",
+            json={"message": "hello", "language": "EN-US!"},
+            headers=headers,
+        )
+        assert bad_lang_res.status_code == 422
+    reset_rate_limiter_storage()
+
+
+def test_temporary_ip_abuse_guard_cooldown_expiry_and_health_exemption():
+    settings = get_settings()
+    orig_threshold = settings.abuse_failure_threshold
+    orig_ban = settings.abuse_ban_seconds
+    settings.abuse_failure_threshold = 3
+    settings.abuse_ban_seconds = 60
+    abuse_guard.reset()
+    reset_rate_limiter_storage()
+    try:
+        # Repeated 401/403 probing from one IP triggers temporary 429 cooldown
+        with patch("app.security.abuse_guard.get_client_ip", return_value="198.51.100.88"):
+            for _ in range(3):
+                assert client.get("/api/v1/admin/overview").status_code == 401
+            blocked = client.get("/api/v1/admin/overview")
+            assert blocked.status_code == 429
+            assert "Retry-After" in blocked.headers
+            # /health remains exempt even when IP is in temporary cooldown
+            assert client.get("/health").status_code == 200
+
+        # Legitimate user on another IP is unaffected
+        with patch("app.security.abuse_guard.get_client_ip", return_value="198.51.100.89"):
+            assert client.get("/api/v1/admin/overview").status_code == 401
+
+        # Expiry / recovery clears temporary ban
+        abuse_guard._bans["198.51.100.88"] = 0.0
+        with patch("app.security.abuse_guard.get_client_ip", return_value="198.51.100.88"):
+            assert client.get("/api/v1/admin/overview").status_code == 401
+    finally:
+        settings.abuse_failure_threshold = orig_threshold
+        settings.abuse_ban_seconds = orig_ban
+        abuse_guard.reset()
+        reset_rate_limiter_storage()
+
+
+def test_firebase_admin_unavailable_fails_closed_503():
+    abuse_guard.reset()
+    with patch("app.security.firebase_auth.init_firebase_admin", return_value=False):
+        res = client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": "Bearer valid-length-token-12345678901234567890"},
+        )
+        assert res.status_code == 503
+    abuse_guard.reset()

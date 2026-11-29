@@ -4,7 +4,7 @@ plus a rate-limited AI safe-fallback endpoint.
 """
 
 from fastapi import APIRouter, Depends, Path, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..rate_limit import ai_fallback_rate_limit, default_rate_limit, limiter
 from ..security.firebase_auth import (
@@ -19,11 +19,35 @@ router = APIRouter(prefix="/api/v1", tags=["portals"])
 
 
 class SafeFallbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     message: str = Field(..., min_length=1, max_length=500)
-    language: str = Field(default="en", min_length=2, max_length=8)
+    language: str = Field(default="en", min_length=2, max_length=8, pattern=r"^[a-z]{2,3}$")
 
 
-@router.get("/patients/{patient_id}/summary")
+class PatientSummaryResponse(BaseModel):
+    patient_id: str
+    accessed_by_uid: str
+    accessed_by_role: str
+    status: str
+
+
+class PortalOverviewResponse(BaseModel):
+    portal: str
+    uid: str
+    role: str
+
+
+class SafeFallbackResponse(BaseModel):
+    reply: str
+    is_emergency: bool
+    source: str
+    language: str
+    latency_ms: float
+    uid: str
+
+
+@router.get("/patients/{patient_id}/summary", response_model=PatientSummaryResponse)
 @limiter.limit(default_rate_limit)
 async def get_patient_summary(
     request: Request,
@@ -31,51 +55,51 @@ async def get_patient_summary(
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     verify_patient_access(user, patient_id)
-    return {
-        "patient_id": patient_id,
-        "accessed_by_uid": user.uid,
-        "accessed_by_role": user.role,
-        "status": "authorized",
-    }
+    return PatientSummaryResponse(
+        patient_id=patient_id,
+        accessed_by_uid=user.uid,
+        accessed_by_role=user.role,
+        status="authorized",
+    )
 
 
-@router.get("/patient/overview")
+@router.get("/patient/overview", response_model=PortalOverviewResponse)
 @limiter.limit(default_rate_limit)
 async def patient_overview(
     request: Request,
     user: AuthenticatedUser = Depends(require_roles("patient", "admin")),
 ):
-    return {"portal": "patient", "uid": user.uid, "role": user.role}
+    return PortalOverviewResponse(portal="patient", uid=user.uid, role=user.role)
 
 
-@router.get("/caregiver/overview")
+@router.get("/caregiver/overview", response_model=PortalOverviewResponse)
 @limiter.limit(default_rate_limit)
 async def caregiver_overview(
     request: Request,
     user: AuthenticatedUser = Depends(require_roles("caregiver", "admin")),
 ):
-    return {"portal": "caregiver", "uid": user.uid, "role": user.role}
+    return PortalOverviewResponse(portal="caregiver", uid=user.uid, role=user.role)
 
 
-@router.get("/doctor/overview")
+@router.get("/doctor/overview", response_model=PortalOverviewResponse)
 @limiter.limit(default_rate_limit)
 async def doctor_overview(
     request: Request,
     user: AuthenticatedUser = Depends(require_roles("doctor", "admin")),
 ):
-    return {"portal": "doctor", "uid": user.uid, "role": user.role}
+    return PortalOverviewResponse(portal="doctor", uid=user.uid, role=user.role)
 
 
-@router.get("/admin/overview")
+@router.get("/admin/overview", response_model=PortalOverviewResponse)
 @limiter.limit(default_rate_limit)
 async def admin_overview(
     request: Request,
     user: AuthenticatedUser = Depends(require_roles("admin")),
 ):
-    return {"portal": "admin", "uid": user.uid, "role": user.role}
+    return PortalOverviewResponse(portal="admin", uid=user.uid, role=user.role)
 
 
-@router.post("/ai/fallback")
+@router.post("/ai/fallback", response_model=SafeFallbackResponse)
 @limiter.limit(ai_fallback_rate_limit)
 async def ai_safe_fallback(
     request: Request,
@@ -84,4 +108,4 @@ async def ai_safe_fallback(
 ):
     result = evaluate_safe_fallback(payload.message, payload.language)
     result["uid"] = user.uid
-    return result
+    return SafeFallbackResponse(**result)

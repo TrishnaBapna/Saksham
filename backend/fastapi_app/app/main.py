@@ -10,6 +10,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from .config import get_settings
 from .rate_limit import limiter
 from .routes import auth_session, health, pages, patient_api
+from .security.abuse_guard import AbuseProtectionMiddleware
 from .security.csp import SecurityHeadersMiddleware
 from .security.firebase_auth import init_firebase_admin
 
@@ -31,8 +32,9 @@ def create_app() -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-    # Rate limiting runs inside security headers & CORS so 429 responses retain both
+    # Rate limiting & temporary IP abuse protection run inside security headers & CORS
     app.add_middleware(SlowAPIMiddleware)
+    app.add_middleware(AbuseProtectionMiddleware)
 
     # Hardened CSP & security headers middleware
     app.add_middleware(SecurityHeadersMiddleware)

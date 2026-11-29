@@ -20,9 +20,13 @@ class Settings(BaseSettings):
     session_cookie_name: str = "saksham_sid"
     session_cookie_secure: bool = False
 
-    # Rate limiting
+    # Rate limiting & temporary IP abuse protection
     rate_limit_requests_per_minute: int = 60
     trusted_proxy_ips: str = ""
+    abuse_guard_enabled: bool = True
+    abuse_failure_threshold: int = 25
+    abuse_window_seconds: int = 120
+    abuse_ban_seconds: int = 300
 
     model_config = SettingsConfigDict(
         env_file=".env",

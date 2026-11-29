@@ -28,6 +28,10 @@ class SessionResponse(BaseModel):
     session_backend: str
 
 
+class LogoutResponse(BaseModel):
+    logged_out: bool
+
+
 def _set_session_cookie(response: Response, sid: str) -> None:
     settings = get_settings()
     response.set_cookie(
@@ -162,7 +166,7 @@ async def get_authenticated_me(
     )
 
 
-@router.post("/logout")
+@router.post("/logout", response_model=LogoutResponse)
 @limiter.limit(logout_rate_limit)
 async def logout_hybrid_session(request: Request, response: Response):
     settings = get_settings()
@@ -170,4 +174,4 @@ async def logout_hybrid_session(request: Request, response: Response):
     if sid:
         session_store.delete_session(sid)
     response.delete_cookie(key=settings.session_cookie_name, path="/")
-    return {"logged_out": True}
+    return LogoutResponse(logged_out=True)

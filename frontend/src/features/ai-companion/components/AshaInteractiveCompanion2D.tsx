@@ -155,6 +155,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
     bodySway,
     isWalking,
     isSpeaking,
+    reducedMotion,
   });
 
   useEffect(() => {
@@ -167,6 +168,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
       bodySway,
       isWalking,
       isSpeaking,
+      reducedMotion,
     };
   }, [
     currentGesture,
@@ -177,6 +179,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
     bodySway,
     isWalking,
     isSpeaking,
+    reducedMotion,
   ]);
 
   // Preload Assets (with explicit cache buster for instant CDN propagation)
@@ -185,6 +188,11 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
     const poses = ['neutral', 'wave', 'comfort', 'explain', 'cheer', 'walk'];
     poses.forEach((p) => {
       const img = new Image();
+      if (p === 'neutral') {
+        img.onerror = () => {
+          setCanvasUnavailable(true);
+        };
+      }
       img.src = `/asha-companion/poses/pose_${p}.png?v=${ASSET_VER}`;
       poseImagesRef.current[p] = img;
     });
@@ -204,9 +212,11 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
     assetsLoadedRef.current = true;
   }, []);
 
-  // Main Canvas Render Loop
+  // Main Canvas Render Loop (rebinds cleanly whenever mode or canvas availability changes)
   useEffect(() => {
-    let animId: number;
+    if (canvasUnavailable) return;
+    let animId = 0;
+    let isCancelled = false;
     const canvas = canvasRef.current;
     if (!canvas) return;
     let ctx: CanvasRenderingContext2D | null = null;
@@ -223,6 +233,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
     }
 
     const render = (now: number) => {
+      if (isCancelled) return;
       try {
         animTimeRef.current++;
       const time = animTimeRef.current;
@@ -238,7 +249,9 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           const avg = Math.round(
             fpsHistoryRef.current.reduce((a, b) => a + b, 0) / fpsHistoryRef.current.length
           );
-          setFps(avg);
+          if (!isCancelled) {
+            setFps(avg);
+          }
         }
       }
 
@@ -252,13 +265,15 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
         breathingSpeed: bSpeed,
         bodySway: bSway,
         isWalking: walkActive,
+        reducedMotion: propReducedMotion,
       } = stateRef.current;
 
-      // Respect OS-level and browser reduced motion preferences
+      // Respect both prop-level and OS-level reduced motion preferences
       const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        propReducedMotion ||
+        (typeof window !== 'undefined' &&
+          window.matchMedia &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
       // Natural Breathing calculation (sinusoidal thoracic displacement)
       const breathOffsetY = prefersReducedMotion ? 0 : Math.sin(time * 0.04 * bSpeed) * 3;
@@ -286,11 +301,17 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
         }
       }
 
-      // 1. Draw Active Base Character Pose
+      // 1. Draw Active Base Character Pose (fall back to neutral only when loaded)
+      const requestedPoseImg = poseImagesRef.current[curGest];
+      const neutralPoseImg = poseImagesRef.current.neutral;
       const activePoseImg =
-        poseImagesRef.current[curGest] || poseImagesRef.current.neutral;
+        requestedPoseImg && requestedPoseImg.complete && requestedPoseImg.naturalWidth > 0
+          ? requestedPoseImg
+          : neutralPoseImg && neutralPoseImg.complete && neutralPoseImg.naturalWidth > 0
+            ? neutralPoseImg
+            : null;
 
-      if (activePoseImg && activePoseImg.complete && activePoseImg.naturalWidth > 0) {
+      if (activePoseImg) {
         ctx.save();
 
         // Kinematic Transforms (Global center + subtle breathing/sway/head turn)
@@ -356,17 +377,39 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
         }
 
         ctx.restore();
+      } else {
+        // Gentle animated ambient breathing halo while high-res sprite finishes loading
+        ctx.save();
+        const cx = canvas.width / 2 + breathSwayX;
+        const cy = canvas.height * 0.42 + breathOffsetY;
+        const pulseRadius = prefersReducedMotion ? 110 : 110 + Math.sin(time * 0.05) * 10;
+        ctx.fillStyle = 'rgba(139, 92, 246, 0.16)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, pulseRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(124, 58, 237, 0.28)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 64, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
-      animId = requestAnimationFrame(render);
+      if (!isCancelled) {
+        animId = requestAnimationFrame(render);
+      }
       } catch {
-        setCanvasUnavailable(true);
+        if (!isCancelled) {
+          setCanvasUnavailable(true);
+        }
       }
     };
 
     animId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(animId);
-  }, []);
+    return () => {
+      isCancelled = true;
+      cancelAnimationFrame(animId);
+    };
+  }, [mode, canvasUnavailable]);
 
   // Web Speech Synthesis & Speech-Boundary Viseme Animation
   // Note: Uses SpeechSynthesisUtterance.onboundary word events where supported by browser engine;
@@ -610,7 +653,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           className={`relative w-full max-w-[280px] sm:max-w-[320px] aspect-[1/2] max-h-[520px] rounded-3xl overflow-hidden cursor-pointer group flex items-center justify-center p-2 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] ${
             highContrast
               ? 'border-4 border-amber-400 bg-neutral-950 shadow-none'
-              : 'bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 border border-purple-200/80 shadow-soft-purple'
+              : 'bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 dark:from-slate-900 dark:via-slate-900/95 dark:to-indigo-950/90 border border-purple-200/80 dark:border-slate-700 shadow-soft-purple'
           }`}
           title={sanctuaryStatusLabels?.tapTitle || 'Click Asha to say hello • Gaze follows cursor'}
           aria-label={sanctuaryStatusLabels?.ariaLabel || 'Asha 2D Interactive Companion'}
@@ -689,7 +732,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
         <div
           onMouseMove={handleMouseMove}
           onClick={handleCanvasClick}
-          className="relative w-full aspect-[1/2] max-h-[640px] md:max-h-[700px] rounded-3xl bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 border border-purple-200/80 shadow-soft-purple overflow-hidden cursor-pointer group flex items-center justify-center p-2"
+          className="relative w-full aspect-[1/2] max-h-[640px] md:max-h-[700px] rounded-3xl bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 dark:from-slate-900 dark:via-slate-900/95 dark:to-indigo-950/90 border border-purple-200/80 dark:border-slate-700 shadow-soft-purple overflow-hidden cursor-pointer group flex items-center justify-center p-2"
           title="Click Asha for greeting wave reaction • Move cursor to guide gaze"
         >
           {/* Subtle Ambient Glow Aura */}
@@ -717,6 +760,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
               ref={canvasRef}
               width={800}
               height={1600}
+              data-testid="asha-interactive-canvas"
               className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none transition-transform duration-300"
             />
           )}
