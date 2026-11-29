@@ -3,6 +3,7 @@
 import ipaddress
 import logging
 from typing import Any, Dict, Optional, Tuple
+from urllib.parse import urlparse
 
 from fastapi import Request
 from slowapi import Limiter
@@ -59,15 +60,35 @@ def _resolve_storage_config(settings: Settings) -> Tuple[str, Dict[str, Any]]:
         return "memory://", {}
 
     if not raw_url.startswith(("redis://", "rediss://", "unix://")):
+        if settings.is_production:
+            raise ValueError(
+                "Unsupported REDIS_URL scheme for rate limiter; expected redis://, rediss://, or unix://."
+            )
         logger.warning("Ignoring invalid REDIS_URL scheme for rate limiter; using memory://.")
         return "memory://", {}
 
+    try:
+        parsed = urlparse(raw_url)
+        if parsed.scheme in ("redis", "rediss"):
+            if not parsed.hostname:
+                raise ValueError("Missing hostname in REDIS_URL.")
+            _ = parsed.port
+        elif parsed.scheme == "unix":
+            if not parsed.path:
+                raise ValueError("Missing socket path in unix:// REDIS_URL.")
+    except ValueError as exc:
+        if settings.is_production:
+            raise ValueError("Malformed REDIS_URL for rate limiter.") from exc
+        logger.warning("Ignoring malformed REDIS_URL for rate limiter; using memory://.")
+        return "memory://", {}
+
     use_tls = settings.redis_tls or raw_url.startswith("rediss://")
-    effective_url = (
-        f"rediss://{raw_url[8:]}"
-        if use_tls and raw_url.startswith("redis://")
-        else raw_url
-    )
+    if raw_url.startswith("unix://"):
+        effective_url = f"redis+unix://{raw_url[7:]}"
+    elif use_tls and raw_url.startswith("redis://"):
+        effective_url = f"rediss://{raw_url[8:]}"
+    else:
+        effective_url = raw_url
     storage_options: Dict[str, Any] = {
         "socket_timeout": 2.0,
         "socket_connect_timeout": 2.0,
@@ -99,6 +120,12 @@ def ai_fallback_rate_limit() -> str:
 
 
 def build_limiter(settings: Optional[Settings] = None) -> Limiter:
+    """Build the SlowAPI limiter with Redis storage when configured.
+
+    Note: `in_memory_fallback_enabled=True` keeps rate limiting active during
+    transient Redis outages, but `MemoryStorage` is per-process and does not
+    provide globally consistent limits across multiple application instances.
+    """
     cfg = settings or get_settings()
     storage_uri, storage_options = _resolve_storage_config(cfg)
     default_limit = f"{_rpm(cfg)}/minute"

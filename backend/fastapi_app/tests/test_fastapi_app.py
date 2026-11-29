@@ -3,6 +3,7 @@
 import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
@@ -355,3 +356,35 @@ def test_slowapi_proxy_header_trust_and_redis_fallback():
     assert redis_limiter._in_memory_fallback_enabled is True
     assert redis_limiter._fallback_storage is not None
     assert "RedisStorage" in type(redis_limiter._storage).__name__
+
+
+def test_slowapi_redis_url_validation_tls_and_dev_fallback():
+    # Unsupported or malformed REDIS_URL in production must fail startup
+    with pytest.raises(ValueError, match="Unsupported REDIS_URL scheme"):
+        build_limiter(Settings(app_env="production", redis_url="http://localhost:6379/0"))
+
+    with pytest.raises(ValueError, match="Malformed REDIS_URL"):
+        build_limiter(Settings(app_env="production", redis_url="redis:///0"))
+
+    # Valid redis://, rediss://, and unix:// schemes remain accepted in production
+    tls_limiter = build_limiter(
+        Settings(app_env="production", redis_url="redis://127.0.0.1:6399/0", redis_tls=True)
+    )
+    assert tls_limiter._storage_uri == "rediss://127.0.0.1:6399/0"
+    assert tls_limiter._storage_options.get("ssl_cert_reqs") == "required"
+    assert tls_limiter._in_memory_fallback_enabled is True
+
+    rediss_limiter = build_limiter(
+        Settings(app_env="production", redis_url="rediss://127.0.0.1:6399/0")
+    )
+    assert rediss_limiter._storage_options.get("ssl_cert_reqs") == "required"
+
+    unix_limiter = build_limiter(
+        Settings(app_env="production", redis_url="unix:///tmp/saksham-redis.sock")
+    )
+    assert unix_limiter._storage_uri == "redis+unix:///tmp/saksham-redis.sock"
+
+    # Development mode falls back safely to MemoryStorage for empty/unsupported/malformed URLs
+    for dev_url in ("", "http://localhost:6379/0", "redis:///0"):
+        dev_limiter = build_limiter(Settings(app_env="development", redis_url=dev_url))
+        assert "MemoryStorage" in type(dev_limiter._storage).__name__
