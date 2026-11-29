@@ -53,7 +53,7 @@ export const CompanionFollowerToast: React.FC<CompanionFollowerToastProps> = ({
       {isToastVisible && task && (
         <div className="bg-white/95 backdrop-blur-md p-3 rounded-2xl border-2 border-emerald-600/30 shadow-xl max-w-xs w-72 animate-in slide-in-from-bottom-2 duration-300">
           <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-black text-[#1B4225] uppercase tracking-wide">
+            <div className="flex items-center gap-1.5 text-[11px] font-black text-[#1B4225] dark:text-emerald-300 uppercase tracking-wide">
               <span>{modalUi.toastMikoTitle}</span>
               <span className="text-amber-500">⏰</span>
             </div>
