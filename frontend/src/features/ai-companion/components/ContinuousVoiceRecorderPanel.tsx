@@ -164,7 +164,7 @@ export const ContinuousVoiceRecorderPanel: React.FC<ContinuousVoiceRecorderPanel
             disabled={isBusySending}
             title={!isSupported ? unsupportedMicLabel : strings.tapToSpeakBtn}
             aria-label={!isSupported ? unsupportedMicLabel : strings.tapToSpeakBtn}
-            className={`w-full sm:w-auto flex items-center justify-center gap-3 px-5 py-3.5 rounded-2xl font-extrabold text-sm md:text-base min-h-[54px] transition-all shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-400 ${
+            className={`w-full sm:w-auto shrink-0 whitespace-nowrap flex items-center justify-center gap-2.5 px-5 py-3 rounded-2xl font-extrabold text-sm md:text-base min-h-[50px] transition-all shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-400 ${
               !isSupported
                 ? 'bg-slate-200 text-slate-600 border border-slate-300 hover:bg-slate-300'
                 : highContrast

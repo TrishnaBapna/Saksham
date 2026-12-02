@@ -407,7 +407,11 @@ export class ConversationEngine {
     let { intent } = matchResult;
 
     const prevTurn = ConversationEngine.turnContextMap[patientId];
-    if (prevTurn && prevTurn.lastTopic === 'options') {
+    if (
+      prevTurn &&
+      prevTurn.lastTopic === 'options' &&
+      (intent === 'UNKNOWN_FALLBACK' || intent === 'LOVED_ONES_LIST' || intent === 'GAMES_LIST')
+    ) {
       if (/\b(?:family|photo|photos|1|one|first)\b/i.test(query) || /(?:तस्वीर|फोटो|कुटुंब|परिवार)/i.test(query)) {
         intent = 'NAVIGATE_FAMILY';
       } else if (/\b(?:game|games|2|two|second)\b/i.test(query) || /(?:दिमागी|खेल|खेळ)/i.test(query)) {
@@ -1092,6 +1096,7 @@ export class ConversationEngine {
         actionClass: 'class1_read',
         suggestedAction: {
           action: 'NAVIGATE_ROUTINES',
+          autoDispatch: /\b(show|open|take me to|go to)\s+(?:my\s+)?reminders?\b/i.test(query),
           description: pick7Lang(
             {
               en: 'View Routines',
@@ -1194,6 +1199,7 @@ export class ConversationEngine {
         actionClass: 'class1_read',
         suggestedAction: {
           action: 'NAVIGATE_ROUTINES',
+          autoDispatch: /\b(show|open|take me to|go to)\s+(?:my\s+)?reminders?\b/i.test(query),
           description: pick7Lang(
             {
               en: 'View Routines',
@@ -1321,6 +1327,7 @@ export class ConversationEngine {
         actionClass: 'class1_read',
         suggestedAction: {
           action: 'NAVIGATE_ROUTINES',
+          autoDispatch: /\b(show|open|take me to|go to)\s+(?:my\s+)?reminders?\b/i.test(query),
           description: pick7Lang(
             {
               en: 'View Routines',
@@ -1342,20 +1349,23 @@ export class ConversationEngine {
     // -------------------------------------------------------------
     if (intent === 'REMINDER_ADD') {
       const time = entities.time;
-      if (!time) {
+      if (entities.invalidTime || !time) {
+        const titleHint = entities.routineTitle ? `'${entities.routineTitle}'` : 'this activity';
         return {
-          speech: pick7Lang(
-            {
-              en: 'What time would you like me to set this reminder for? Please tell me the time (for example, 5 PM).',
-              hi: 'आप यह रिमाइंडर किस समय के लिए निर्धारित करना चाहते हैं? कृपया समय बताएं (जैसे कि 5 PM)।',
-              mr: 'तुम्हाला हे स्मरणपत्र कोणत्या वेळेसाठी हवे आहे? कृपया वेळ सांगा (उदा. 5 PM).',
-              bn: 'আপনি কোন সময়ের জন্য এই রিমাইন্ডার সেট করতে চান? অনুগ্রহ করে সময় বলুন (যেমন 5 PM)।',
-              ta: 'இந்த நினைவூட்டலை எந்த நேரத்திற்கு அமைக்க வேண்டும்? நேரத்தைச் சொல்லுங்கள் (எ.கா. 5 PM).',
-              te: 'ఈ రిమైండర్‌ను మీరు ఏ సమయానికి సెట్ చేయాలనుకుంటున్నారు? దయచేసి సమయం చెప్పండి (ఉదా. 5 PM).',
-              kn: 'ಈ ಜ್ಞಾಪನೆಯನ್ನು ಯಾವ ಸಮಯಕ್ಕೆ ಹೊಂದಿಸಬೇಕು? ದಯವಿಟ್ಟು ಸಮಯ ತಿಳಿಸಿ (ಉದಾ. 5 PM).',
-            },
-            language
-          ),
+          speech: entities.invalidTime
+            ? `That time does not look valid. Please tell me a valid time for ${titleHint} (for example, 4 PM or 09:30 AM).`
+            : pick7Lang(
+                {
+                  en: 'What time would you like me to set this reminder for? Please tell me the time (for example, 5 PM).',
+                  hi: 'आप यह रिमाइंडर किस समय के लिए निर्धारित करना चाहते हैं? कृपया समय बताएं (जैसे कि 5 PM)।',
+                  mr: 'तुम्हाला हे स्मरणपत्र कोणत्या वेळेसाठी हवे आहे? कृपया वेळ सांगा (उदा. 5 PM).',
+                  bn: 'আপনি কোন সময়ের জন্য এই রিমাইন্ডার সেট করতে চান? অনুগ্রহ করে সময় বলুন (যেমন 5 PM)।',
+                  ta: 'இந்த நினைவூட்டலை எந்த நேரத்திற்கு அமைக்க வேண்டும்? நேரத்தைச் சொல்லுங்கள் (எ.கா. 5 PM).',
+                  te: 'ఈ రిమైండర్‌ను మీరు ఏ సమయానికి సెట్ చేయాలనుకుంటున్నారు? దయచేసి సమయం చెప్పండి (ఉదా. 5 PM).',
+                  kn: 'ಈ ಜ್ಞಾಪನೆಯನ್ನು ಯಾವ ಸಮಯಕ್ಕೆ ಹೊಂದಿಸಬೇಕು? ದಯವಿಟ್ಟು ಸಮಯ ತಿಳಿಸಿ (ಉದಾ. 5 PM).',
+                },
+                language
+              ),
           expression: 'clarifying',
           intent: 'REMINDER_ADD',
           confidence: 0.9,
@@ -1363,6 +1373,10 @@ export class ConversationEngine {
           missingInfoPrompt: 'time',
         };
       }
+
+      const dateLabel = entities.date === 'tomorrow' ? 'tomorrow' : 'today';
+      const scheduledDate = EntityExtractor.resolveLocalDateYMD(entities.date);
+      const category = EntityExtractor.inferRoutineCategory(query);
 
       const title =
         entities.routineTitle ||
@@ -1380,22 +1394,33 @@ export class ConversationEngine {
         );
       const proposalText = pick7Lang(
         {
-          en: `You asked me to add a reminder for '${title}' at ${time} today. Should I save it to your routine?`,
-          hi: `आपने आज ${time} के लिए '${title}' का रिमाइंडर जोड़ने को कहा है। क्या मैं इसे आपकी दिनचर्या में सहेज लूँ?`,
-          mr: `तुम्ही आज ${time} साठी '${title}' चे स्मरणपत्र जोडण्यास सांगितले आहे. मी ते तुमच्या दिनक्रमात जतन करू का?`,
-          bn: `আপনি আজ ${time}-এর জন্য '${title}'-র রিমাইন্ডার যোগ করতে বলেছেন। আমি কি এটি আপনার রুটিনে সংরক্ষণ করব?`,
-          ta: `இன்று ${time} மணிக்கு '${title}' நினைவூட்டலைச் சேர்க்கக் கேட்டீர்கள். இதை உங்கள் அட்டவணையில் சேமிக்கலாமா?`,
-          te: `ఈరోజు ${time} కు '${title}' రిమైండర్ జోడించమని అడిగారు. దీన్ని మీ దినచర్యలో సేవ్ చేయనా?`,
-          kn: `ಇಂದು ${time} ಕ್ಕೆ '${title}' ಜ್ಞಾಪನೆ ಸೇರಿಸಲು ಕೇಳಿದ್ದೀರಿ. ಇದನ್ನು ನಿಮ್ಮ ದಿನಚರಿಯಲ್ಲಿ ಉಳಿಸಲೇ?`,
+          en: `You asked me to add '${title}' at ${time} ${dateLabel}. Should I save it to your activities and share it with your caregiver and doctor?`,
+          hi: `आपने ${dateLabel === 'tomorrow' ? 'कल' : 'आज'} ${time} के लिए '${title}' जोड़ने को कहा है। क्या मैं इसे आपकी गतिविधियों में सहेजकर देखभालकर्ता और डॉक्टर के साथ साझा करूँ?`,
+          mr: `तुम्ही ${time} साठी '${title}' जोडण्यास सांगितले आहे. मी ते तुमच्या दिनक्रमात जतन करू का?`,
+          bn: `আপনি ${time}-এর জন্য '${title}' যোগ করতে বলেছেন। আমি কি এটি আপনার রুটিনে সংরক্ষণ করব?`,
+          ta: `${time} மணிக்கு '${title}' சேர்க்கக் கேட்டீர்கள். இதை உங்கள் அட்டவணையில் சேமிக்கலாமா?`,
+          te: `${time} కు '${title}' జోడించమని అడిగారు. దీన్ని మీ దినచర్యలో సేవ్ చేయనా?`,
+          kn: `${time} ಕ್ಕೆ '${title}' ಸೇರಿಸಲು ಕೇಳಿದ್ದೀರಿ. ಇದನ್ನು ನಿಮ್ಮ ದಿನಚರಿಯಲ್ಲಿ ಉಳಿಸಲೇ?`,
         },
         language
       );
+
+      const locationContext =
+        entities.locationContext || EntityExtractor.extractActivityLocationContext(query);
 
       const pending = ConversationActionRegistry.createPendingConfirmation(
         patientId,
         'CREATE_REMINDER',
         title,
-        { time },
+        {
+          time,
+          scheduledDate,
+          dateLabel,
+          category,
+          locationContext,
+          patientName: (context as any)?.patientName,
+          notes: query,
+        },
         proposalText
       );
 
@@ -1431,6 +1456,7 @@ export class ConversationEngine {
         actionClass: 'class1_read',
         suggestedAction: {
           action: 'NAVIGATE_ROUTINES',
+          autoDispatch: /\b(show|open|take me to|go to)\s+(?:my\s+)?reminders?\b/i.test(query),
           description: pick7Lang(
             {
               en: 'View Routines',
@@ -1707,6 +1733,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_MIND_GAMES',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Open Recommended Game',
@@ -1743,6 +1770,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_MIND_GAMES',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Play Easy Game',
@@ -1760,6 +1788,7 @@ export class ConversationEngine {
     }
 
     if (intent === 'GAMES_LAUNCH_SPECIFIC' || intent === 'GAMES_LIST') {
+      delete ConversationEngine.turnContextMap[patientId];
       const isRoomMemory = /(?:room|camera|कमर|कॅमेर|खोली|অভ্যন্তরীণ|கண்ணாடி|அறை|గది|ಕೋಣೆ)/i.test(query);
       if (isRoomMemory) {
         return {
@@ -1817,6 +1846,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_MIND_GAMES',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Open Mind Games',
@@ -2051,6 +2081,7 @@ export class ConversationEngine {
           actionClass: 'class2_navigate',
           suggestedAction: {
             action: 'NAVIGATE_LOVED_ONES',
+            autoDispatch: /\b(open|take me to|go to|show me|view)\b/i.test(query) || /(दिखाओ|खोलो|दाखवा|उघडा)/i.test(query),
             description: openLovedDesc,
           },
         };
@@ -2074,6 +2105,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_LOVED_ONES',
+          autoDispatch: /\b(open|take me to|go to|show me|view)\b/i.test(query) || /(दिखाओ|खोलो|दाखवा|उघडा)/i.test(query),
           description: openLovedDesc,
         },
       };
@@ -2244,6 +2276,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_LOVED_ONES',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Start Face Recall Quiz',
@@ -2991,6 +3024,7 @@ export class ConversationEngine {
     }
 
     if (intent === 'NAVIGATE_HOME_GUIDE') {
+      delete ConversationEngine.turnContextMap[patientId];
       const speech = pick7Lang(
         {
           en: 'You are safe. I can guide you home with a simple, clear arrow right now.',
@@ -3012,6 +3046,7 @@ export class ConversationEngine {
         clinicalState: 'Reassuring',
         suggestedAction: {
           action: 'NAVIGATE_HOME_GUIDE',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Asha Home Guide',
@@ -3029,6 +3064,7 @@ export class ConversationEngine {
     }
 
     if (intent === 'NAVIGATE_HOME') {
+      delete ConversationEngine.turnContextMap[patientId];
       return {
         speech: pick7Lang(
           {
@@ -3048,6 +3084,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_HOME',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Home Screen',
@@ -3065,6 +3102,7 @@ export class ConversationEngine {
     }
 
     if (intent === 'NAVIGATE_ROUTINES') {
+      delete ConversationEngine.turnContextMap[patientId];
       return {
         speech: pick7Lang(
           {
@@ -3084,6 +3122,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_ROUTINES',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Open Daily Routines',
@@ -3120,6 +3159,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_LOVED_ONES',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Open Loved Ones',
@@ -3137,6 +3177,7 @@ export class ConversationEngine {
     }
 
     if (intent === 'NAVIGATE_GAMES') {
+      delete ConversationEngine.turnContextMap[patientId];
       return {
         speech: pick7Lang(
           {
@@ -3156,6 +3197,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_MIND_GAMES',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Open Mind Games',
@@ -3173,6 +3215,7 @@ export class ConversationEngine {
     }
 
     if (intent === 'NAVIGATE_PROFILE') {
+      delete ConversationEngine.turnContextMap[patientId];
       return {
         speech: pick7Lang(
           {
@@ -3191,7 +3234,8 @@ export class ConversationEngine {
         confidence: 0.95,
         actionClass: 'class2_navigate',
         suggestedAction: {
-          action: 'NAVIGATE_HOME',
+          action: 'NAVIGATE_PROFILE',
+          autoDispatch: true,
           description: pick7Lang(
             {
               en: 'Profile',
@@ -3336,6 +3380,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_ROUTINES',
+          autoDispatch: /\b(show|open|take me to|go to)\s+(?:my\s+)?reminders?\b/i.test(query),
           description: pick7Lang(
             {
               en: 'Open To-Do',
@@ -3373,6 +3418,7 @@ export class ConversationEngine {
         actionClass: 'class2_navigate',
         suggestedAction: {
           action: 'NAVIGATE_ROUTINES',
+          autoDispatch: /\b(show|open|take me to|go to)\s+(?:my\s+)?reminders?\b/i.test(query),
           description: pick7Lang(
             {
               en: 'Schedule adapted for comfort',

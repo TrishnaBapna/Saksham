@@ -86,7 +86,8 @@ export class NotificationService {
    */
   public static getNotifications(
     patientId: string,
-    role?: 'patient' | 'caregiver' | 'doctor'
+    role?: 'patient' | 'caregiver' | 'doctor',
+    recipientUid?: string
   ): InAppNotification[] {
     const effectiveId = getEffectivePatientId({ uid: patientId });
     let list: InAppNotification[] = this.inMemoryStore[effectiveId] || [];
@@ -105,10 +106,14 @@ export class NotificationService {
 
     const activeList = list.filter((n) => !n.dismissed);
 
-    if (role) {
-      return activeList.filter((n) => n.recipientRole === role || n.recipientRole === 'all');
+    const roleFiltered = role
+      ? activeList.filter((n) => n.recipientRole === role || n.recipientRole === 'all')
+      : activeList;
+
+    if (recipientUid) {
+      return roleFiltered.filter((n) => !n.recipientUid || n.recipientUid === recipientUid);
     }
-    return activeList;
+    return roleFiltered;
   }
 
   /**
@@ -127,11 +132,13 @@ export class NotificationService {
   public static async createNotification(params: {
     patientId: string;
     recipientRole: 'patient' | 'caregiver' | 'doctor' | 'all';
+    recipientUid?: string;
     type: InAppNotificationType;
     title: string;
     message: string;
     activityId?: string;
     activityTitle?: string;
+    locationContext?: 'indoor' | 'outdoor' | 'unspecified';
     proposalId?: string;
     actionUrl?: string;
     senderUid?: string;
@@ -168,11 +175,13 @@ export class NotificationService {
       id,
       patientId: effectiveId,
       recipientRole: params.recipientRole,
+      recipientUid: params.recipientUid,
       type: params.type,
       title: params.title,
       message: params.message,
       activityId: params.activityId,
       activityTitle: params.activityTitle,
+      locationContext: params.locationContext,
       proposalId: params.proposalId,
       senderUid: params.senderUid,
       senderName: params.senderName,

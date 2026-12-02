@@ -138,6 +138,7 @@ export type ActionClass =
 
 export interface ExtractedEntities {
   time?: string;
+  invalidTime?: boolean;
   date?: 'today' | 'tomorrow' | 'week' | string;
   personName?: string;
   relationship?: string;
@@ -145,6 +146,7 @@ export interface ExtractedEntities {
   noteQuery?: string;
   routineTitle?: string;
   routineId?: string;
+  locationContext?: 'indoor' | 'outdoor' | 'unspecified';
   rawQuery: string;
 }
 

@@ -258,29 +258,29 @@ export const AssistedRecallEngine: React.FC<AssistedRecallEngineProps> = ({
           <span className="sr-only">Gentle Attempt:</span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Read Question Button */}
           <button
             type="button"
             onClick={() => handleReadAloud(defaultQuestion)}
-            className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 rounded-xl text-xs font-bold border border-purple-200 transition flex items-center gap-1.5 cursor-pointer min-h-[38px]"
+            className="px-3 py-1.5 bg-purple-50 dark:bg-slate-800 hover:bg-purple-100 dark:hover:bg-slate-700 text-purple-800 dark:text-purple-200 rounded-full text-xs font-bold border border-purple-200 dark:border-slate-700 transition inline-flex items-center gap-1.5 cursor-pointer min-h-[36px] whitespace-nowrap shrink-0"
             title={t('recall.read_question')}
             aria-label={t('recall.read_question')}
           >
-            <Volume2 className="w-3.5 h-3.5 text-purple-700" />
+            <Volume2 className="w-3.5 h-3.5 text-purple-700 dark:text-purple-300 shrink-0" />
             <span>{t('recall.read_question')}</span>
           </button>
 
           {/* Chances Hearts Display Badge */}
           <div
-            className="px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl text-xs font-extrabold flex items-center gap-1 min-h-[38px]"
+            className="px-3 py-1.5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-100 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 min-h-[36px] whitespace-nowrap shrink-0"
             aria-label={t('recall.hearts_aria', { count: chancesRemaining })}
           >
             <span>{t('recall.chances')}</span>
-            <span className="text-rose-600 tracking-wider">
+            <span className="text-rose-600 tracking-wider whitespace-nowrap">
               {heartsString}
             </span>
-            <span className="text-rose-800 font-bold text-[11px]">
+            <span className="text-rose-800 dark:text-rose-200 font-bold text-[11px] whitespace-nowrap">
               ({chancesRemaining > 0 ? t('recall.left_suffix', { count: chancesRemaining }) : t('recall.guided_mode')})
             </span>
           </div>
@@ -290,11 +290,11 @@ export const AssistedRecallEngine: React.FC<AssistedRecallEngineProps> = ({
       {/* Question Card Box (Screenshot 1) */}
       <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-purple-50/40 via-white to-purple-50/30 border border-purple-100 space-y-4 shadow-2xs">
         {/* Scheduled Time & Status Pill */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-purple-800 bg-purple-100/80 px-2.5 py-1 rounded-lg border border-purple-200">
             {t('recall.scheduled_label')}: {activeRoutine.scheduledTime} ({localizedCategory.toUpperCase()})
           </span>
-          <span className="text-[11px] font-bold text-slate-500 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+          <span className="text-[11px] font-bold text-slate-500 bg-white px-2.5 py-0.5 rounded-full border border-slate-200 whitespace-nowrap shrink-0">
             {activeRoutine.isCompleted ? `✓ ${t('routines.status_completed')}` : t('recall.pending_action')}
           </span>
         </div>

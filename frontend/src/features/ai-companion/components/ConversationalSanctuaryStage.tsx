@@ -28,6 +28,10 @@ import { LovedOnesVisualRecallModal } from '../../lovedOnes/components/LovedOnes
 import { AshaRuntimeStatusBadge } from './AshaRuntimeStatusBadge.js';
 import { ContinuousVoiceRecorderPanel } from './ContinuousVoiceRecorderPanel.js';
 import { useContinuousVoiceRecorder } from '../hooks/useContinuousVoiceRecorder.js';
+import {
+  classifyEmergencyScenario,
+  dispatchEmergencyPlan,
+} from '../../safety/services/emergencyRoutingService.js';
 import { ChatMessage, WhitelistedAction, RoutineItem } from '../../../types/index.js';
 import {
   Send,
@@ -738,6 +742,8 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
   const [inputText, setInputText] = useState('');
   const [hasSentVoiceTurn, setHasSentVoiceTurn] = useState(false);
   const speakingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingNavigationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dispatchedAutoNavKeysRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef<boolean>(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -945,6 +951,7 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
     return () => {
       mountedRef.current = false;
       if (speakingTimeoutRef.current) clearTimeout(speakingTimeoutRef.current);
+      if (pendingNavigationTimerRef.current) clearTimeout(pendingNavigationTimerRef.current);
       window.removeEventListener('saksham:open-item-memory', handleOpenItemMemory);
       window.removeEventListener('saksham:open-photo-recall', handleOpenVisualRecall);
       SpeechService.abortListening();
@@ -953,7 +960,24 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
   }, []);
 
   // Dispatch safe action
-  const handleActionDispatch = (action: WhitelistedAction, _targetId?: string) => {
+  const handleActionDispatch = (
+    action: WhitelistedAction,
+    _targetId?: string,
+    autoDispatchKey?: string
+  ) => {
+    if (autoDispatchKey) {
+      if (dispatchedAutoNavKeysRef.current.has(autoDispatchKey)) {
+        return;
+      }
+      dispatchedAutoNavKeysRef.current.add(autoDispatchKey);
+    }
+
+    const isPatientNavigationAction =
+      action.startsWith('NAVIGATE_') || action === 'OPEN_CAMERA' || action === 'OPEN_TODO';
+    if (isPatientNavigationAction && currentUser && currentUser.role !== 'patient') {
+      return;
+    }
+
     switch (action) {
       case 'NAVIGATE_MIND_GAMES':
       case 'NAVIGATE_ROOM_MEMORY':
@@ -969,7 +993,7 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
           if (el) {
             el.scrollIntoView({ behavior: 'smooth' });
           } else {
-            navigate('/patient/daily-routines');
+            navigate('/patient');
           }
         }
         break;
@@ -978,7 +1002,11 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
         navigate('/patient/loved-ones');
         break;
       case 'NAVIGATE_HOME':
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (typeof window !== 'undefined' && window.location.pathname !== '/patient') {
+          navigate('/patient');
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
         break;
       case 'OPEN_NOTES':
         window.dispatchEvent(new CustomEvent('saksham:open-notes'));
@@ -1129,6 +1157,50 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
 
     try {
       const currentContext = PatientContextService.getPatientContext(currentUser);
+      const effectiveId = getEffectivePatientId(currentUser);
+
+      // Deterministic Scenario-Based Emergency Routing (never overridden by LLM)
+      const emergencyHit = classifyEmergencyScenario(query);
+      if (emergencyHit) {
+        const plan = await dispatchEmergencyPlan({
+          patientId: effectiveId,
+          patientName: currentUser?.displayName || 'Patient',
+          scenario: emergencyHit.scenario,
+          reportedDetails: emergencyHit.reportedDetails,
+          hasInjurySignal: emergencyHit.hasInjurySignal,
+          context: currentContext,
+        });
+        const guidanceLine = plan.rule.safetyInstructions[0] || '';
+        const aiText = `${plan.rule.label}: ${guidanceLine} I have prepared your emergency call options and queued an alert for ${plan.contacts.caregiverName}.`;
+        const emergencyMsg: ChatMessage = {
+          id: `ai-sos-${Date.now()}`,
+          sender: 'ai',
+          text: aiText,
+          timestamp: 'Just now',
+          isEmergency: true,
+          responseSource: 'DETERMINISTIC_HANDLER',
+          suggestedAction: {
+            action: 'CALL_CAREGIVER',
+            description: plan.rule.label,
+          },
+        };
+        setMessages((prev) => [...prev, emergencyMsg]);
+        triggerEmotion('reassuring', 4000);
+        if (shouldAutoSpeak) {
+          SpeechService.speak(aiText, undefined, undefined, effectiveSpeakLang);
+        }
+        window.dispatchEvent(
+          new CustomEvent('saksham:open-sos', {
+            detail: {
+              scenario: emergencyHit.scenario,
+              details: emergencyHit.reportedDetails,
+              hasInjury: emergencyHit.hasInjurySignal,
+            },
+          })
+        );
+        return;
+      }
+
       const response = await queryAICompanion(
         query,
         'home',
@@ -1230,12 +1302,19 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
         });
       }
 
-      if (response.suggestedAction) {
+      if (response.suggestedAction && !response.isEmergency && response.intent !== 'EMERGENCY_DISTRESS') {
         if (response.suggestedAction.action === 'CALL_CAREGIVER') {
           handleActionDispatch('CALL_CAREGIVER', response.suggestedAction.targetId);
         } else if ((response.suggestedAction as any).autoDispatch === true) {
-          setTimeout(() => {
-            handleActionDispatch(response.suggestedAction!.action, response.suggestedAction!.targetId);
+          if (pendingNavigationTimerRef.current) {
+            clearTimeout(pendingNavigationTimerRef.current);
+          }
+          const autoKey = `${aiMsg.id}:${response.suggestedAction.action}`;
+          const targetAction = response.suggestedAction.action;
+          const targetId = response.suggestedAction.targetId;
+          pendingNavigationTimerRef.current = setTimeout(() => {
+            pendingNavigationTimerRef.current = null;
+            handleActionDispatch(targetAction, targetId, autoKey);
           }, 1200);
         }
       }
@@ -1366,7 +1445,7 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
 
   return (
     <div
-      className={`rounded-3xl p-5 md:p-7 transition-all duration-300 shadow-soft-purple border ${
+      className={`rounded-3xl p-4 sm:p-5 md:p-6 transition-all duration-300 shadow-soft-purple border ${
         highContrast
           ? 'bg-neutral-950 text-white border-4 border-amber-400'
           : 'bg-gradient-to-br from-lavender-100 via-purple-50 to-pink-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/60 text-slate-900 dark:text-slate-100 border-purple-200/90 dark:border-slate-700'
@@ -1375,7 +1454,7 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
       aria-label={ui.companionHeading}
     >
       {/* Sanctuary Top Bar: Branding & Ambient Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-purple-200/60 dark:border-slate-700/70 mb-5">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 pb-3.5 border-b border-purple-200/60 dark:border-slate-700/70 mb-4">
         <div className="flex items-start space-x-2.5 min-w-0 flex-1">
           <Sparkles className="w-5 h-5 text-purple-600 dark:text-purple-400 shrink-0 mt-1" />
           <div className="min-w-0">
@@ -1558,10 +1637,10 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
           </span>
         </div>
       ) : (
-        /* BALANCED SANCTUARY LAYOUT: Side-by-Side on Desktop/Tablet, Vertical on Mobile */
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-          {/* LEFT / TOP STAGE: Prominent Asha Character (md:col-span-5) */}
-          <div className="md:col-span-5 flex flex-col items-center justify-center text-center p-3">
+        /* BALANCED SANCTUARY LAYOUT: Stacked on Mobile/Tablet, Top-Aligned Side-by-Side on Desktop */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+          {/* LEFT / TOP STAGE: Proportional Face-Only Asha (lg:col-span-4) */}
+          <div className="lg:col-span-4 flex flex-col items-center justify-start text-center p-1 sm:p-2">
             {viewMode === 'canvas' ? (
               <div className="flex flex-col items-center w-full">
                 <AshaInteractiveCompanion2D
@@ -1624,26 +1703,23 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
               </div>
             )}
 
-            {/* View Mode Toggle Pill & Tap Prompt */}
-            <div className="flex items-center gap-2 mt-3">
+            {/* View Mode Toggle Pill */}
+            <div className="flex items-center justify-center mt-2">
               <button
                 type="button"
                 onClick={() => setViewMode((prev) => (prev === 'canvas' ? 'avatar' : 'canvas'))}
-                className="text-[11px] font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-3 py-1 rounded-full transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                className="text-[11px] font-semibold text-purple-700 dark:text-purple-200 bg-purple-50 dark:bg-slate-800 hover:bg-purple-100 dark:hover:bg-slate-700 border border-purple-200 dark:border-slate-700 px-3 py-1 rounded-full transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
                 title={viewMode === 'canvas' ? ui.viewFocusAvatar : ui.viewCanvasRig}
                 aria-label={viewMode === 'canvas' ? ui.viewFocusAvatar : ui.viewCanvasRig}
               >
                 <Layers className="w-3.5 h-3.5" />
                 <span>{viewMode === 'canvas' ? ui.viewCanvasRig : ui.viewFocusAvatar}</span>
               </button>
-              <span className="text-[11px] text-purple-700 font-medium opacity-90">
-                {ui.tapInteract}
-              </span>
             </div>
           </div>
 
-          {/* RIGHT / MAIN AREA: Conversation Area & Quick Actions (md:col-span-7) */}
-          <div className="md:col-span-7 space-y-4">
+          {/* RIGHT / MAIN AREA: Conversation Area & Quick Actions (lg:col-span-8) */}
+          <div className="lg:col-span-8 space-y-3.5">
             {/* Conversation Messages Balloon */}
             <div
               className={`rounded-2xl p-4 border max-h-48 overflow-y-auto space-y-2.5 transition shadow-xs ${
@@ -1915,10 +1991,10 @@ export const ConversationalSanctuaryStage: React.FC<ConversationalSanctuaryStage
                         </span>
                       </div>
                       <div>
-                        <h4 className="text-xs font-extrabold text-slate-900 line-clamp-1">
+                        <h4 className="text-xs font-extrabold text-slate-900 dark:text-slate-100 leading-snug">
                           {qa.title}
                         </h4>
-                        <p className="text-[10px] text-slate-500 line-clamp-1">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
                           {qa.desc}
                         </p>
                       </div>

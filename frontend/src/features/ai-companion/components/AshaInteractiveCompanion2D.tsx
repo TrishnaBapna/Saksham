@@ -921,7 +921,7 @@ export const AshaInteractiveCompanion2D: React.FC<AshaInteractiveCompanion2DProp
           role="button"
           tabIndex={0}
           onKeyDown={(e) => e.key === 'Enter' && handleFaceClick()}
-          className={`relative w-full max-w-[250px] sm:max-w-[270px] rounded-3xl overflow-hidden cursor-pointer group flex flex-col items-center justify-between p-3 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] ${
+          className={`relative w-full max-w-[220px] sm:max-w-[250px] lg:max-w-[270px] rounded-3xl overflow-hidden cursor-pointer group flex flex-col items-center justify-between p-3 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] ${
             highContrast
               ? 'border-4 border-amber-400 bg-neutral-950 shadow-none'
               : 'bg-gradient-to-b from-[#FAF8FF] via-[#EDE9FE]/70 to-[#DDD6FE]/90 dark:from-slate-900 dark:via-slate-900/95 dark:to-indigo-950/90 border border-purple-200/80 dark:border-slate-700 shadow-soft-purple'

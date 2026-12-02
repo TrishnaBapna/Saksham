@@ -1605,7 +1605,11 @@ Output strictly JSON matching the required schema:
     }
 
     // 1. Multi-turn Follow-up: "Can I call her?" / "Can you call my daughter?"
-    if (turnHistory?.lastTopic === 'family' || /\b(?:call her|call him|phone|call my daughter|call family)\b/i.test(lower)) {
+    const isExplicitFamilyCall = /\b(?:call her|call him|call them|phone her|phone him|contact her|contact him|reach her|reach him|talk to her|talk to him|speak to her|speak to him|call my daughter|call my son|call family)\b/i.test(lower);
+    const isContextualFamilyFollowUp =
+      turnHistory?.lastTopic === 'family' &&
+      /\b(?:her|him|them|she|he|call|phone|ring|contact|reach|daughter|son|family|loved ones?)\b/i.test(lower);
+    if (isExplicitFamilyCall || isContextualFamilyFollowUp) {
       return {
         speech: getSpeech({
           en: 'I am opening the contact screen to reach your daughter. You can confirm and make the call.',

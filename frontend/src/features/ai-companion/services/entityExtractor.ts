@@ -19,8 +19,11 @@ export class EntityExtractor {
       rawQuery: raw,
     };
 
-    // 1. Time Extraction
+    // 1. Time Extraction & Validation
     entities.time = this.extractTime(lower);
+    if (!entities.time && this.hasInvalidTimeExpression(lower)) {
+      entities.invalidTime = true;
+    }
 
     // 2. Date Extraction
     entities.date = this.extractDate(lower);
@@ -38,36 +41,71 @@ export class EntityExtractor {
 
     // 6. Routine Activity Extraction
     entities.routineTitle = this.extractRoutineTitle(lower);
+    entities.locationContext = this.extractActivityLocationContext(lower);
 
     return entities;
+  }
+
+  /**
+   * Detects invalid numeric time expressions such as 25:99 PM, 13 PM, 12:75 AM, 0 PM
+   */
+  public static hasInvalidTimeExpression(query: string): boolean {
+    const ampmMatch = query.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)\b/i);
+    if (ampmMatch) {
+      const hour = parseInt(ampmMatch[1], 10);
+      const minutes = ampmMatch[2] ? parseInt(ampmMatch[2], 10) : 0;
+      if (hour < 1 || hour > 12 || minutes < 0 || minutes > 59) {
+        return true;
+      }
+    }
+    const colonMatch = query.match(/\b(\d{1,2}):(\d{2})\b/);
+    if (colonMatch) {
+      const hour = parseInt(colonMatch[1], 10);
+      const minutes = parseInt(colonMatch[2], 10);
+      if (hour < 0 || hour > 23 || minutes < 0 || minutes > 59) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
    * Extracts time strings (e.g., '5 PM', '09:30 AM', '17:00', 'morning')
    */
   private static extractTime(query: string): string | undefined {
-    // 12-hour format with AM/PM (e.g. 5 PM, 5:30 pm, 11am)
-    const ampmMatch = query.match(/\b(\d{1,2}(?::\d{2})?)\s*(am|pm|a\.m\.|p\.m\.)\b/i);
+    // 12-hour format with AM/PM (e.g. 4 PM, 04:30 PM, 12 AM, 12 PM, 9:15 AM)
+    const ampmMatch = query.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)\b/i);
     if (ampmMatch) {
-      const numPart = ampmMatch[1];
-      const period = ampmMatch[2].toUpperCase().replace(/\./g, '');
-      const [hourStr, minStr] = numPart.split(':');
-      const hour = parseInt(hourStr, 10);
-      const minutes = minStr ? minStr.padStart(2, '0') : '00';
-      return `${hour.toString().padStart(2, '0')}:${minutes} ${period}`;
+      const hour = parseInt(ampmMatch[1], 10);
+      const minutes = ampmMatch[2] ? parseInt(ampmMatch[2], 10) : 0;
+      if (hour < 1 || hour > 12 || minutes < 0 || minutes > 59) {
+        return undefined;
+      }
+      const period = ampmMatch[3].toUpperCase().replace(/\./g, '');
+      const minStr = String(minutes).padStart(2, '0');
+      return `${hour.toString().padStart(2, '0')}:${minStr} ${period}`;
     }
 
     // 24-hour format (e.g. 17:00, 08:30)
-    const militaryMatch = query.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    const militaryMatch = query.match(/\b(\d{1,2}):(\d{2})\b/);
     if (militaryMatch) {
       const h = parseInt(militaryMatch[1], 10);
-      const m = militaryMatch[2];
+      const m = parseInt(militaryMatch[2], 10);
+      if (h < 0 || h > 23 || m < 0 || m > 59) {
+        return undefined;
+      }
       const period = h >= 12 ? 'PM' : 'AM';
       const h12 = h % 12 || 12;
-      return `${h12.toString().padStart(2, '0')}:${m} ${period}`;
+      return `${h12.toString().padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
     }
 
     // Contextual Periods (Hindi / English)
+    if (/\bafter lunch\b/i.test(query)) return '01:30 PM';
+    if (/\bbefore lunch\b/i.test(query)) return '11:30 AM';
+    if (/\blunchtime\b|\bat lunch\b/i.test(query)) return '01:00 PM';
+    if (/\bafter breakfast\b/i.test(query)) return '09:30 AM';
+    if (/\bafter dinner\b/i.test(query)) return '08:30 PM';
+    if (/\bnoon\b/i.test(query)) return '12:00 PM';
     if (query.includes('morning') || query.includes('सुबह')) return '09:00 AM';
     if (query.includes('afternoon') || query.includes('दोपहर')) return '02:00 PM';
     if (query.includes('evening') || query.includes('शाम')) return '06:00 PM';
@@ -208,20 +246,80 @@ export class EntityExtractor {
   }
 
   /**
-   * Extracts proposed Routine / Reminder title
+   * Extracts proposed Routine / Reminder / Activity title
    */
   private static extractRoutineTitle(query: string): string | undefined {
     const stripped = query
       .replace(
-        /^(?:(?:please\s+)?(?:set|add|create)\s+(?:a\s+|an\s+)?reminder(?:\s+(?:to|for|about|at))?|remind\s+me(?:\s+(?:to|about|at))?|add\s+routine|add\s+task|create\s+task|मुझे याद दिलाएं|रिमाइंडर जोड़ें|काम जोड़ो)\s+/i,
+        /^(?:(?:please\s+)?(?:set|add|create|schedule)\s+(?:a\s+|an\s+)?(?:reminder|activity|routine|task)?(?:\s+(?:to|for|about|at))?|remind\s+me(?:\s+(?:to|about|at))?|i\s+want\s+to\s+|add\s+routine|add\s+task|create\s+task|मुझे याद दिलाएं|रिमाइंडर जोड़ें|काम जोड़ो)\s*/i,
         ''
       )
-      .replace(/\s+(at|on|for|around)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b.*$/i, '')
+      .replace(/\s+(?:to|in)\s+my\s+(?:activities|routine|schedule|tasks)\b.*$/i, '')
+      .replace(/\s+(?:at|on|for|around)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b.*$/i, '')
+      .replace(/\s+(?:for\s+)?(?:today|tomorrow|this week|after lunch|before lunch|after breakfast|after dinner|in the morning|in the afternoon|in the evening|at night)\b.*$/i, '')
+      .replace(/^(?:a|an)\s+/i, '')
+      .replace(/[.!?]+$/g, '')
       .trim();
 
     if (stripped.length > 2) {
       return stripped.charAt(0).toUpperCase() + stripped.slice(1);
     }
     return undefined;
+  }
+
+  /**
+   * Resolves local YYYY-MM-DD date string using patient's local clock
+   */
+  public static resolveLocalDateYMD(dateToken?: string): string {
+    const now = new Date();
+    if (dateToken === 'tomorrow') {
+      now.setDate(now.getDate() + 1);
+    }
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /**
+   * Infers routine category from activity utterance
+   */
+  public static inferRoutineCategory(
+    query: string
+  ): 'medication' | 'hydration' | 'meal' | 'wellness' | 'activity' | 'appointment' | 'custom' {
+    const q = query.toLowerCase();
+    if (/\b(medicine|medication|pill|tablet|dose|दवा)\b/.test(q)) return 'medication';
+    if (/\b(water|hydrate|tea|drink|पानी)\b/.test(q)) return 'hydration';
+    if (/\b(lunch|breakfast|dinner|meal|snack|खाना)\b/.test(q)) return 'meal';
+    if (/\b(doctor|appointment|clinic|checkup)\b/.test(q)) return 'appointment';
+    if (/\b(walk|exercise|yoga|stretch|meditate)\b/.test(q)) return 'wellness';
+    if (/\b(paint|music|game|garden|plant|call|read|craft)\b/.test(q)) return 'activity';
+    return 'activity';
+  }
+
+  /**
+   * Infers whether a planned activity is indoor, outdoor, or unspecified
+   * from natural patient phrasing without forcing extra questions.
+   */
+  public static extractActivityLocationContext(
+    query: string
+  ): 'indoor' | 'outdoor' | 'unspecified' {
+    const q = query.toLowerCase();
+    if (
+      /\b(outside|outdoors|outdoor|garden|gardening|park|yard|balcony|terrace|market|shop|store|visiting|visit|street|temple|church|mosque|neighborhood|walk outside|go out)\b/i.test(
+        q
+      ) &&
+      !/\b(inside|indoors|indoor|at home)\b/i.test(q)
+    ) {
+      return 'outdoor';
+    }
+    if (
+      /\b(inside|indoors|indoor|at home|in the house|in my room|living room|kitchen|bedroom|paint|painting|cook|cooking|read|reading|puzzle|tv|television)\b/i.test(
+        q
+      )
+    ) {
+      return 'indoor';
+    }
+    return 'unspecified';
   }
 }

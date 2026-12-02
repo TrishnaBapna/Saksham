@@ -6,8 +6,9 @@ interface DailyProgressRingProps {
   completed: number;
   total: number;
   percentage?: number;
-  size?: number; // Size in pixels, defaults to 160
+  size?: number; // ViewBox size in pixels, defaults to 160
   strokeWidth?: number; // Defaults to 10
+  responsiveSizeClass?: string; // Optional responsive Tailwind size classes
   className?: string;
 }
 
@@ -17,6 +18,7 @@ export const DailyProgressRing: React.FC<DailyProgressRingProps> = ({
   percentage: explicitPercentage,
   size = 160,
   strokeWidth = 10,
+  responsiveSizeClass,
   className = '',
 }) => {
   const { t, language } = useLanguage();
@@ -58,12 +60,15 @@ export const DailyProgressRing: React.FC<DailyProgressRingProps> = ({
       aria-valuemax={100}
       aria-label={ringAria}
     >
-      <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+      <div
+        className={`relative flex items-center justify-center ${responsiveSizeClass || ''}`}
+        style={responsiveSizeClass ? undefined : { width: size, height: size }}
+      >
         <svg
           width={size}
           height={size}
           viewBox={`0 0 ${size} ${size}`}
-          className="transform -rotate-90 drop-shadow-xs"
+          className="w-full h-full transform -rotate-90 drop-shadow-xs"
         >
           {/* Background Track Circle */}
           <circle
@@ -96,30 +101,37 @@ export const DailyProgressRing: React.FC<DailyProgressRingProps> = ({
           />
         </svg>
 
-        {/* Center Content Inside the Ring */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-2 select-none">
+        {/* Center Content Inside the Ring (Percentage Only for Clean Spacing) */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-3 select-none">
           {isEmpty ? (
-            <div className="space-y-0.5">
-              <Sparkles className="w-6 h-6 text-lavender-200 mx-auto" />
-              <span className="text-xs font-semibold text-white/90">{t('routines.ring_no_tasks')}</span>
-            </div>
+            <Sparkles className="w-6 h-6 text-lavender-200 mx-auto" />
           ) : (
             <>
               {isAllComplete ? (
-                <CheckCircle2 className="w-7 h-7 text-emerald-400 mb-0.5 animate-bounce" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 mb-0.5 animate-bounce" />
               ) : null}
-              <span className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-none font-sans">
+              <span className="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-none font-sans">
                 {percentage}%
-              </span>
-              <span className="text-[11px] sm:text-xs font-bold text-lavender-100 mt-1">
-                {t('routines.ring_completed_ratio', { completed, total })}
-              </span>
-              <span className="text-[10px] text-white/75 font-medium tracking-wide mt-0.5">
-                {isAllComplete ? t('routines.ring_all_done') : t('routines.ring_peaceful')}
               </span>
             </>
           )}
         </div>
+      </div>
+
+      {/* Ratio & Rhythm Label Below the Ring */}
+      <div className="mt-2 flex flex-col items-center text-center leading-tight select-none">
+        {isEmpty ? (
+          <span className="text-xs font-semibold text-white/90">{t('routines.ring_no_tasks')}</span>
+        ) : (
+          <>
+            <span className="text-xs font-bold text-lavender-100 whitespace-nowrap">
+              {t('routines.ring_completed_ratio', { completed, total })}
+            </span>
+            <span className="text-[11px] text-white/80 font-medium tracking-wide mt-0.5 whitespace-nowrap">
+              {isAllComplete ? t('routines.ring_all_done') : t('routines.ring_peaceful')}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

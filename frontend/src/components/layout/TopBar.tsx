@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
 import { useLanguage, SupportedLanguage, LANGUAGE_OPTIONS } from '../../context/LanguageContext.js';
 import { useAccessibility } from '../../context/AccessibilityContext.js';
-import { Sparkles, Shield, User, Globe, Eye, LogOut, Moon, Sun } from 'lucide-react';
+import { Sparkles, Shield, User, Globe, Eye, LogOut, Moon, Sun, AlertTriangle } from 'lucide-react';
 import { RoleSwitcherModal } from './RoleSwitcherModal.js';
 import { LanguageSelectionModal } from './LanguageSelectionModal.js';
 import { NotificationBell } from '../../features/notifications/components/NotificationBell.js';
+import { EmergencyResponseModal } from '../../features/safety/components/EmergencyResponseModal.js';
+import { EmergencyScenario } from '../../features/safety/services/emergencyRoutingService.js';
+import { getEffectivePatientId } from '../../features/auth/services/identityService.js';
 
 export const TopBar: React.FC = () => {
   const navigate = useNavigate();
@@ -14,6 +17,31 @@ export const TopBar: React.FC = () => {
   const { t, language, setLanguage, isLanguageModalOpen, setIsLanguageModalOpen } = useLanguage();
   const { fontSize, setFontSize, highContrast, setHighContrast, darkMode, setDarkMode } = useAccessibility();
   const [showRoleModal, setShowRoleModal] = useState(false);
+  const [sosModalState, setSosModalState] = useState<{
+    isOpen: boolean;
+    scenario: EmergencyScenario | null;
+    details: string;
+    hasInjury: boolean;
+  }>({
+    isOpen: false,
+    scenario: null,
+    details: '',
+    hasInjury: false,
+  });
+
+  useEffect(() => {
+    const handleOpenSos = (e: Event) => {
+      const detail = (e as CustomEvent<{ scenario?: EmergencyScenario; details?: string; hasInjury?: boolean }>).detail;
+      setSosModalState({
+        isOpen: true,
+        scenario: detail?.scenario || null,
+        details: detail?.details || '',
+        hasInjury: Boolean(detail?.hasInjury),
+      });
+    };
+    window.addEventListener('saksham:open-sos', handleOpenSos);
+    return () => window.removeEventListener('saksham:open-sos', handleOpenSos);
+  }, []);
 
   const getRoleBadgeColor = () => {
     switch (role) {
@@ -139,6 +167,28 @@ export const TopBar: React.FC = () => {
               <span>{t('topbar.asha_demo')}</span>
             </button>
 
+            {/* Restored Patient SOS / Emergency Access Button */}
+            {role === 'patient' && (
+              <button
+                type="button"
+                data-testid="topbar-sos-button"
+                onClick={() =>
+                  setSosModalState({
+                    isOpen: true,
+                    scenario: null,
+                    details: '',
+                    hasInjury: false,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm border border-rose-500 transition cursor-pointer whitespace-nowrap shrink-0"
+                title="Emergency SOS Assistance"
+                aria-label="Emergency SOS Assistance"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>SOS</span>
+              </button>
+            )}
+
             {/* Role Switcher Pill */}
             <button
               onClick={() => setShowRoleModal(true)}
@@ -194,6 +244,24 @@ export const TopBar: React.FC = () => {
       <LanguageSelectionModal
         isOpen={isLanguageModalOpen}
         onClose={() => setIsLanguageModalOpen(false)}
+      />
+
+      {/* Restored Emergency & SOS Modal */}
+      <EmergencyResponseModal
+        isOpen={sosModalState.isOpen}
+        onClose={() =>
+          setSosModalState({
+            isOpen: false,
+            scenario: null,
+            details: '',
+            hasInjury: false,
+          })
+        }
+        patientId={getEffectivePatientId(currentUser)}
+        patientName={currentUser?.displayName || 'Patient'}
+        initialScenario={sosModalState.scenario}
+        initialDetails={sosModalState.details}
+        initialHasInjury={sosModalState.hasInjury}
       />
     </>
   );

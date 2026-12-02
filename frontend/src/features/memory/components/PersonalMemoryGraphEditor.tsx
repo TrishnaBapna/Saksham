@@ -217,41 +217,41 @@ export const PersonalMemoryGraphEditor: React.FC<PersonalMemoryGraphEditorProps>
       data-testid="personal-memory-graph-editor"
     >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-4 border-b border-purple-100 gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-purple-100 flex items-center justify-center text-purple-700 shadow-2xs">
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between pb-4 border-b border-purple-100 dark:border-slate-700 gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-950/60 flex items-center justify-center text-purple-700 dark:text-purple-300 shadow-2xs shrink-0">
             <Share2 className="w-5 h-5" />
           </div>
-          <div>
-            <h3 className="text-base font-extrabold text-gray-900 flex items-center gap-2">
+          <div className="min-w-0">
+            <h3 className="text-base font-extrabold text-gray-900 dark:text-white flex flex-wrap items-center gap-2">
               <span>{t('memory.graph_title')}</span>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3" />
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                <ShieldCheck className="w-3 h-3 shrink-0" />
                 <span>{t('memory.graph_zero_hallucination')}</span>
               </span>
             </h3>
-            <p className="text-xs text-purple-700">
+            <p className="text-xs text-purple-700 dark:text-purple-300 mt-0.5">
               {t('memory.graph_subtitle')}
             </p>
           </div>
         </div>
 
         {isCaregiver && (
-          <div className="flex items-center gap-2 self-end sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowAddNodeModal(true)}
-              className="px-3.5 py-2 min-h-[44px] rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 min-h-[42px] rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-xs transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>{t('memory.graph_add_node')}</span>
             </button>
             <button
               type="button"
               onClick={() => setShowAddEdgeModal(true)}
-              className="px-3.5 py-2 min-h-[44px] rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 min-h-[42px] rounded-xl bg-purple-100 dark:bg-slate-800 hover:bg-purple-200 dark:hover:bg-slate-700 text-purple-900 dark:text-purple-200 border border-purple-200 dark:border-slate-700 font-bold text-xs transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               <span>{t('memory.graph_link_memories')}</span>
             </button>
           </div>
@@ -295,7 +295,7 @@ export const PersonalMemoryGraphEditor: React.FC<PersonalMemoryGraphEditorProps>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar" role="tablist" aria-label={graphUi.catFilterAria}>
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={graphUi.catFilterAria}>
               {categories.map((cat) => (
                 <button
                   key={cat.id}
@@ -344,7 +344,7 @@ export const PersonalMemoryGraphEditor: React.FC<PersonalMemoryGraphEditorProps>
                         <div className="p-1.5 rounded-lg bg-white shadow-2xs border border-gray-100">
                           {getNodeIcon(node.type)}
                         </div>
-                        <span className="text-xs font-bold text-gray-900 line-clamp-1">
+                        <span className="text-xs font-bold text-gray-900 dark:text-slate-100 leading-snug break-words">
                           {node.label}
                         </span>
                       </div>

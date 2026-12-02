@@ -101,6 +101,13 @@ export interface RoutineItem {
   prescribingDoctorId?: string;
   isDemoPlaceholder?: boolean;
   adaptedForFatigue?: boolean;
+  scheduledDate?: string;
+  createdByRole?: 'patient' | 'caregiver' | 'doctor';
+  creationMethod?: 'asha' | 'manual' | 'clinician';
+  createdAt?: string;
+  sharedWithCaregiver?: boolean;
+  sharedWithDoctor?: boolean;
+  locationContext?: 'indoor' | 'outdoor' | 'unspecified';
 }
 
 export interface RoutineChangeHistoryRecord {

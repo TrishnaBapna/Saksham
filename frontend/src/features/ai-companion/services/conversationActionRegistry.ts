@@ -11,7 +11,10 @@ import { ActionExecutionResult, PendingConfirmation } from '../types/conversatio
 import { RoutineService } from '../../routines/services/routineService.js';
 import { NotesService } from '../../notes/services/notesService.js';
 import { CalendarService } from '../../calendar/services/calendarService.js';
-import { isGuestPatient } from '../../auth/services/identityService.js';
+import { isGuestPatient, getEffectivePatientId } from '../../auth/services/identityService.js';
+import { RelationshipManagementService } from '../../relationships/services/relationshipService.js';
+import { NotificationService } from '../../notifications/services/notificationService.js';
+import { EntityExtractor } from './entityExtractor.js';
 
 export class ConversationActionRegistry {
   private static pendingMap: Map<string, PendingConfirmation> = new Map();
@@ -199,35 +202,206 @@ export class ConversationActionRegistry {
       switch (pending.actionType) {
         case 'CREATE_REMINDER':
         case 'CREATE_ROUTINE': {
-          const title = pending.title || 'Gentle Care Reminder';
-          const time = pending.details.time || '03:00 PM';
-          const period = time.toLowerCase().includes('pm') ? 'afternoon' : 'morning';
+          const effectivePatientId = getEffectivePatientId({ uid: patientId });
+          if (
+            authUid &&
+            authUid !== patientId &&
+            getEffectivePatientId({ uid: authUid }) !== effectivePatientId
+          ) {
+            return {
+              success: false,
+              status: 'permission_denied',
+              message: 'Unauthorized activity creation attempt blocked.',
+              speechHi: 'क्षमा करें, आप केवल अपने स्वयं के खाते में गतिविधि जोड़ सकते हैं।',
+              speechEn: 'Sorry, activities can only be created for your own authenticated account.',
+            };
+          }
 
-          RoutineService.addRoutine(patientId, {
-            id: `routine-${Date.now()}`,
-            title,
-            scheduledTime: time,
-            category: (pending.details.category as any) || 'wellness',
-            period: period as any,
-            isCompleted: false,
-            enableAssistedRecall: true,
-            streakCount: 0,
-          });
+          const title = pending.title || 'Gentle Care Activity';
+          const time = pending.details.time;
+          if (!time) {
+            return {
+              success: false,
+              status: 'failed',
+              message: 'Missing scheduled time.',
+              speechHi: 'कृपया इस गतिविधि के लिए समय बताएं ताकि मैं इसे सहेज सकूं।',
+              speechEn: 'Please specify a time for this activity so I can save it.',
+            };
+          }
+
+          const scheduledDate = pending.details.scheduledDate || new Date().toISOString().split('T')[0];
+          const dateLabel = pending.details.dateLabel || 'today';
+          const period = time.toLowerCase().includes('pm')
+            ? parseInt(time, 10) >= 6 && parseInt(time, 10) !== 12
+              ? 'evening'
+              : 'afternoon'
+            : 'morning';
+
+          const existingRoutines = RoutineService.getRoutines(effectivePatientId);
+          const duplicate = existingRoutines.find(
+            (r) =>
+              !r.isCompleted &&
+              r.title.trim().toLowerCase() === title.trim().toLowerCase() &&
+              r.scheduledTime === time &&
+              (!r.scheduledDate || r.scheduledDate === scheduledDate)
+          );
+          if (duplicate) {
+            return {
+              success: false,
+              status: 'duplicate_ignored',
+              message: `Activity '${title}' at ${time} already exists.`,
+              speechHi: `'${title}' (${time}) पहले से ही आपकी गतिविधियों में जुड़ा हुआ है।`,
+              speechEn: `'${title}' at ${time} is already in your activities for ${dateLabel}.`,
+            };
+          }
+
+          const nowIso = new Date().toISOString();
+          const newRoutineId = `routine-asha-${Date.now()}`;
+          const locationContext: 'indoor' | 'outdoor' | 'unspecified' =
+            pending.details.locationContext ||
+            EntityExtractor.extractActivityLocationContext(pending.details.notes || title);
+
+          let authorizedCaregivers: Array<{ caregiverId: string; patientName?: string; relationshipType?: string }> = [];
+          let hasDoctor = false;
+          let sharingFailed = false;
+          try {
+            const team = await RelationshipManagementService.fetchPatientCareTeam(effectivePatientId);
+            const seenCg = new Set<string>();
+            authorizedCaregivers = (team.connectedCaregivers || []).filter((c) => {
+              if (!c.caregiverId || seenCg.has(c.caregiverId)) return false;
+              const isAllowed =
+                c.status === 'active' &&
+                (c.permissions?.canReceiveAlerts !== false || c.permissions?.canMonitorActivities !== false);
+              if (isAllowed) seenCg.add(c.caregiverId);
+              return isAllowed;
+            });
+            hasDoctor = (team.assignedDoctors || []).some((d) => d.status === 'active');
+          } catch {
+            sharingFailed = true;
+          }
+          const hasCaregiver = authorizedCaregivers.length > 0;
+
+          try {
+            RoutineService.addRoutine(
+              effectivePatientId,
+              {
+                id: newRoutineId,
+                patientId: effectivePatientId,
+                title,
+                scheduledTime: time,
+                scheduledDate,
+                category: (pending.details.category as any) || 'activity',
+                period: period as any,
+                notes: pending.details.notes,
+                isCompleted: false,
+                status: 'pending',
+                enableAssistedRecall: true,
+                streakCount: 0,
+                createdByRole: 'patient',
+                creationMethod: 'asha',
+                locationContext,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+                updatedByUid: authUid || effectivePatientId,
+                updatedByRole: 'patient',
+                sharedWithCaregiver: hasCaregiver && !sharingFailed,
+                sharedWithDoctor: hasDoctor && !sharingFailed,
+              },
+              true
+            );
+          } catch {
+            return {
+              success: false,
+              status: 'failed',
+              message: `Failed to save activity '${title}' to storage.`,
+              speechHi: `क्षमा करें, स्टोरेज त्रुटि के कारण '${title}' को आपकी गतिविधियों में सहेजा नहीं जा सका। कृपया पुनः प्रयास करें।`,
+              speechEn: `I'm sorry, I couldn't save '${title}' to your activities because saving failed. Please try again.`,
+            };
+          }
+
+          const patientDisplayName =
+            pending.details.patientName || authorizedCaregivers[0]?.patientName || 'Patient';
+          const contextSuffix =
+            locationContext === 'outdoor'
+              ? ' (outside)'
+              : locationContext === 'indoor'
+              ? ' (at home)'
+              : '';
+
+          if (!sharingFailed && hasCaregiver) {
+            for (const cg of authorizedCaregivers) {
+              try {
+                await NotificationService.createNotification({
+                  patientId: effectivePatientId,
+                  recipientRole: 'caregiver',
+                  recipientUid: cg.caregiverId,
+                  type: 'ROUTINE_ADDED',
+                  title: `New activity planned by ${patientDisplayName}: ${title}`,
+                  message: `New activity planned by ${patientDisplayName}: ${title}${contextSuffix} at ${time} ${dateLabel} (${scheduledDate}).`,
+                  activityId: newRoutineId,
+                  activityTitle: title,
+                  locationContext,
+                  proposalId: `${newRoutineId}:caregiver:${cg.caregiverId}`,
+                  actionUrl: '/caregiver',
+                  senderUid: authUid || effectivePatientId,
+                  senderName: `${patientDisplayName} (via Asha)`,
+                  senderRole: 'patient',
+                });
+              } catch {
+                sharingFailed = true;
+              }
+            }
+          }
+
+          if (!sharingFailed && hasDoctor) {
+            try {
+              await NotificationService.createNotification({
+                patientId: effectivePatientId,
+                recipientRole: 'doctor',
+                type: 'ROUTINE_ADDED',
+                title: `Patient Activity Record via Asha: ${title}`,
+                message: `New activity planned by ${patientDisplayName}: ${title}${contextSuffix} at ${time} ${dateLabel} (${scheduledDate}).`,
+                activityId: newRoutineId,
+                activityTitle: title,
+                locationContext,
+                proposalId: `${newRoutineId}:doctor`,
+                actionUrl: '/doctor',
+                senderUid: authUid || effectivePatientId,
+                senderName: `${patientDisplayName} (via Asha)`,
+                senderRole: 'patient',
+              });
+            } catch {
+              sharingFailed = true;
+            }
+          }
+
+          const shareSummaryEn = sharingFailed
+            ? 'It is saved in your activities, though sharing notification delivery could not be confirmed.'
+            : hasCaregiver && hasDoctor
+            ? 'Your linked caregiver and doctor can see it in your activity record.'
+            : hasCaregiver
+            ? 'Your linked caregiver can see it in your activity record.'
+            : hasDoctor
+            ? 'Your linked doctor can see it in your activity record.'
+            : 'It is saved in your personal activity record.';
+
+          const speechEn = `Done! I've added '${title}' to your activities for ${dateLabel} at ${time}. ${shareSummaryEn}`;
+          const speechHi = `हो गया! मैंने '${title}' को ${dateLabel === 'tomorrow' ? 'कल' : 'आज'} ${time} के लिए आपकी गतिविधियों में जोड़ दिया है।`;
 
           return {
             success: true,
             status: 'saved_locally',
-            message: `Created reminder for ${title} at ${time}`,
-            speechHi: `मैंने ${time} के लिए आपकी दिनचर्या में '${title}' इस डिवाइस पर सहेज दिया है। यह आपके डैशबोर्ड पर तैयार है!`,
-            speechEn: `I have saved your reminder for '${title}' at ${time} on this device. It is ready on your care dashboard!`,
+            message: `Created activity '${title}' at ${time} (${scheduledDate})`,
+            speechHi,
+            speechEn,
             speechByLang: {
-              en: `I have saved your reminder for '${title}' at ${time} on this device. It is ready on your care dashboard!`,
-              hi: `मैंने ${time} के लिए आपकी दिनचर्या में '${title}' इस डिवाइस पर सहेज दिया है। यह आपके डैशबोर्ड पर तैयार है!`,
-              mr: `${time} साठी '${title}' हा स्मरणसंदेश या डिव्हाइसवर जतन केला आहे. तो तुमच्या डॅशबोर्डवर तयार आहे!`,
-              bn: `${time}-এর জন্য '${title}' রিমাইন্ডারটি এই ডিভাইসে সংরক্ষণ করা হয়েছে। এটি আপনার ড্যাশবোর্ডে প্রস্তুত রয়েছে!`,
-              ta: `${time} மணிக்கு '${title}' நினைவூட்டல் இந்தச் சாதனத்தில் சேமிக்கப்பட்டது!`,
-              te: `${time} కి '${title}' రిమైండర్ ఈ పరికరంలో సేవ్ చేయబడింది!`,
-              kn: `${time} ಗಾಗಿ '${title}' ಜ್ಞಾಪನೆಯನ್ನು ಈ ಸಾಧನದಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ!`,
+              en: speechEn,
+              hi: speechHi,
+              mr: `${time} साठी '${title}' तुमच्या उपक्रमांमध्ये जतन केले आहे.`,
+              bn: `${time}-এর জন্য '${title}' আপনার কার্যক্রমে সংরক্ষণ করা হয়েছে।`,
+              ta: `${time} மணிக்கு '${title}' உங்கள் செயல்பாடுகளில் சேர்க்கப்பட்டது.`,
+              te: `${time} కు '${title}' మీ కార్యకలాపాలలో సేవ్ చేయబడింది.`,
+              kn: `${time} ಕ್ಕೆ '${title}' ನಿಮ್ಮ ಚಟುವಟಿಕೆಗಳಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ.`,
             },
           };
         }

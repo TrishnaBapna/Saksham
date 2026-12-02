@@ -414,18 +414,23 @@ export class RoutineService {
   /**
    * Save routines for a specific patient UID (local + Firestore)
    */
-  public static addRoutine(patientId: string, routine: RoutineItem): RoutineItem[] {
+  public static addRoutine(
+    patientId: string,
+    routine: RoutineItem,
+    throwOnStorageError: boolean = false
+  ): RoutineItem[] {
     const effectiveId = getEffectivePatientId({ uid: patientId });
     const current = this.getRoutines(effectiveId);
     const updated = [routine, ...current];
-    this.saveRoutines(effectiveId, updated, true);
+    this.saveRoutines(effectiveId, updated, true, throwOnStorageError);
     return updated;
   }
 
   public static saveRoutines(
     patientId: string,
     routines: RoutineItem[],
-    syncToCloud: boolean = true
+    syncToCloud: boolean = true,
+    throwOnStorageError: boolean = false
   ): void {
     const effectiveId = getEffectivePatientId({ uid: patientId });
     try {
@@ -435,9 +440,16 @@ export class RoutineService {
       if (prev === next) {
         return;
       }
-      this.safeSetItem(key, next);
-    } catch {
-      // Ignore storage errors
+      if (throwOnStorageError && typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(key, next);
+      } else {
+        this.safeSetItem(key, next);
+      }
+    } catch (err) {
+      if (throwOnStorageError) {
+        throw err instanceof Error ? err : new Error('Routine storage persistence failed');
+      }
+      // Ignore storage errors for legacy callers
     }
 
     notifyDataChange('routines', effectiveId);

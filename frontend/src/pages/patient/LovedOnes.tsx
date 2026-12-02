@@ -265,7 +265,7 @@ export const LovedOnes: React.FC = () => {
                 setEditingLovedOne(null);
                 setIsAddModalOpen(true);
               }}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition shadow-sm min-h-[44px] cursor-pointer"
+              className="inline-flex items-center space-x-1.5 px-3.5 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition shadow-sm min-h-[44px] cursor-pointer whitespace-nowrap shrink-0"
               title={t('loved_ones.add_member_aria')}
               aria-label={t('loved_ones.add_member_aria')}
             >

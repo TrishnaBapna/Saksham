@@ -318,8 +318,8 @@ export class IntentRegistry {
     {
       intent: 'REMINDER_ADD',
       patterns: [
-        /\b(remind me|i want to add a reminder|add a reminder|add reminder|create a reminder|create reminder|set a reminder|set reminder|remind me at|remind me to|remind me about)\b/i,
-        /(मुझे याद दिलाएं|रिमाइंडर जोड़ें|नया रिमाइंडर|याद दिलाओ)/i,
+        /\b(remind me|i want to add a reminder|add (?:a |an )?(?:reminder|activity|routine|task)|create (?:a |an )?(?:reminder|activity|routine|task)|set (?:a |an )?reminder|remind me at|remind me to|remind me about|schedule\s+[a-z\s]{2,40}?\s+(?:at|for|after|before|today|tomorrow)|add\s+(?:a |an )?[a-z\s]{2,35}?\s+(?:for\s+(?:today|tomorrow)|to\s+my\s+(?:activities|routine|schedule|tasks))|i want to (?:paint|walk|exercise|read|listen to music|meditate|call))\b/i,
+        /(मुझे याद दिलाएं|रिमाइंडर जोड़ें|नया रिमाइंडर|याद दिलाओ|गतिविधि जोड़ें)/i,
         /(स्मरणपत्र जोडा|रिमाइंडर सेट करा|আমাকে মনে করিয়ে দাও|রিমাইন্ডার সেট করো)/i,
       ],
       confidence: 0.95,
@@ -536,7 +536,7 @@ export class IntentRegistry {
     {
       intent: 'NAVIGATE_HOME_GUIDE',
       patterns: [
-        /\b(guide me home|how do i get home|how to get home|i am lost|find my way home|show me the way home|open home guide|home navigation|lead me home|help me walk home)\b/i,
+        /\b(guide me home|how do i get home|how to get home|i am lost|find my way home|show me the way home|(?:open|show|go to|take me to)\s+(?:the\s+|my\s+)?home\s+guide|home navigation|lead me home|help me walk home)\b/i,
         /(घर का रास्ता बताओ|मुझे घर जाना है|मैं रास्ता भूल गया|मैं भटक गया|होम गाइड खोलो|घर की दिशा दिखाओ)/i,
         /(मला घरी जायचं आहे|घराचा मार्ग दाखवा|मी रस्ता चुकलो|घराची दिशा दाखवा|होम गाइड उघडा)/i,
         /(বাড়ি যাওয়ার রাস্তা|বাড়ি ফিরতে চাই|আমি পথ হারিয়েছি|হোম গাইড খোলো)/i,
@@ -562,7 +562,7 @@ export class IntentRegistry {
     {
       intent: 'NAVIGATE_HOME',
       patterns: [
-        /\b(take me home|go home|home screen|main screen|dashboard)\b/i,
+        /\b(take me home|go home|go back home|home screen|main screen|(?:go to|open|take me to|show(?:\s+me)?)\s+(?:the\s+|my\s+)?(?:patient\s+|home\s+|main\s+)?dashboard|patient dashboard)\b/i,
         /(घर ले चलो|होम स्क्रीन|डैशबोर्ड)/i,
         /(घर|डैशबोर्ड|होम|ઘર|હોમ|വീട്|வீடு|ఇల్లు|ಮನೆ|বাড়ি|ଘର|گھر)/i,
       ],
@@ -571,7 +571,7 @@ export class IntentRegistry {
     {
       intent: 'NAVIGATE_ROUTINES',
       patterns: [
-        /\b(go to routines|open daily routines|open routines)\b/i,
+        /\b((?:take me to|go to|open|show(?:\s+me)?|view)\s+(?:my\s+|the\s+)?(?:daily\s+)?routines?|(?:take me to|go to|open)\s+(?:my\s+)?reminders?)\b/i,
         /(दिनचर्या खोलो|दैनिक दिनचर्या)/i,
         /(दिनक्रम उघडा|माझा दिनक्रम)/i,
       ],
@@ -580,8 +580,8 @@ export class IntentRegistry {
     {
       intent: 'NAVIGATE_FAMILY',
       patterns: [
-        /(?:see|show|open|view|visit|look at)\s+(?:me\s+)?(?:my\s+)?(?:family|loved ones|pictures|photos|family photos|family pictures)/i,
-        /\b(open (?:my )?family|go to (?:my )?family|open (?:my )?loved ones|my family|family members|see (?:my )?pictures|show (?:my )?pictures|see (?:my )?photos|show (?:my )?photos)\b/i,
+        /(?:see|show|open|view|visit|look at|go to|take me to)\s+(?:me\s+)?(?:to\s+)?(?:my\s+)?(?:family|loved ones|pictures|photos|family photos|family pictures)/i,
+        /\b(open (?:my )?family|go to (?:my )?family|open (?:my )?loved ones|take me to (?:my )?loved ones|my family|family members|see (?:my )?pictures|show (?:my )?pictures|see (?:my )?photos|show (?:my )?photos)\b/i,
         /(परिवार खोलो|प्रियजन खोलो|परिवार दिखाओ|मेरा परिवार|परिवार देखना|परिवार के लोग|तस्वीरें दिखाओ|फोटो दिखाओ)/i,
         /(कुटुंब दाखवा|प्रियजन दाखवा|कुटुंबाचे फोटो|माझे कुटुंब|कुटुंब पाहायचे|कुटुंब पहा|फोटो दाखवा)/i,
       ],
@@ -590,7 +590,7 @@ export class IntentRegistry {
     {
       intent: 'NAVIGATE_GAMES',
       patterns: [
-        /\b(open games|go to games|open mind games|open puzzles?|go to puzzles?|take me to (?:my )?puzzles?|take me to (?:my )?games?|play (?:a )?puzzle|play puzzles?|can i play (?:a )?(?:puzzle|game))\b/i,
+        /\b((?:open|go to|take me to|show(?:\s+me)?)\s+(?:the\s+|my\s+)?(?:mind\s+)?(?:games?|puzzles?)|(?:let'?s\s+)?play\s+(?:a\s+|some\s+)?(?:mind\s+)?(?:game|games|puzzle|puzzles)|can i play (?:a )?(?:puzzle|game))\b/i,
         /(खेल खोलो|माइंड गेम्स खोलो|पहेली खोलो|पहेलियाँ खोलो)/i,
         /(खेळ उघडा|मेंदूचे खेळ दाखवा|खेळ सुरू करा|कोडी उघडा)/i,
       ],
@@ -599,8 +599,8 @@ export class IntentRegistry {
     {
       intent: 'NAVIGATE_PROFILE',
       patterns: [
-        /\b(open my profile|open profile|go to profile|settings)\b/i,
-        /(मेरी प्रोफ़ाइल खोलो|सेटिंग्स)/i,
+        /\b((?:open|show(?:\s+me)?|go to|take me to|view)\s+(?:my\s+|the\s+)?profile|(?:open|show(?:\s+me)?|go to)\s+(?:my\s+)?(?:account\s+|care\s+)?settings)\b/i,
+        /(मेरी प्रोफ़ाइल खोलो|मेरी प्रोफाइल दिखाओ|सेटिंग्स)/i,
       ],
       confidence: 0.95,
     },

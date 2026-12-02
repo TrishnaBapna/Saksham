@@ -779,6 +779,16 @@ export const CaregiverDashboard: React.FC = () => {
                                 {syncUi.clinicianLockedBadge}
                               </span>
                             )}
+                            {routine.createdByRole === 'patient' && (
+                              <span className="text-[10px] font-semibold bg-teal-50 text-teal-800 border border-teal-200 px-2 py-0.5 rounded-full">
+                                Planned by patient
+                              </span>
+                            )}
+                            {(routine.locationContext === 'indoor' || routine.locationContext === 'outdoor') && (
+                              <span className="text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-full">
+                                {routine.locationContext === 'outdoor' ? 'Outdoor' : 'Indoor'}
+                              </span>
+                            )}
                           </div>
                           <h4 className="font-bold text-sm text-saksham-darkText">
                             {getTranslatedRoutineTitle(routine, t, language)}

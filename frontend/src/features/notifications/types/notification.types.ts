@@ -19,17 +19,20 @@ export type InAppNotificationType =
   | 'ROUTINE_DELETED'
   | 'SAFE_ZONE_EXIT'
   | 'SAFE_ZONE_RETURN'
-  | 'SAFE_ZONE_CONFIGURED';
+  | 'SAFE_ZONE_CONFIGURED'
+  | 'EMERGENCY_ALERT';
 
 export interface InAppNotification {
   id: string;
   patientId: string;
   recipientRole: 'patient' | 'caregiver' | 'doctor' | 'all';
+  recipientUid?: string;
   type: InAppNotificationType;
   title: string;
   message: string;
   activityId?: string;
   activityTitle?: string;
+  locationContext?: 'indoor' | 'outdoor' | 'unspecified';
   proposalId?: string;
   senderUid?: string;
   senderName?: string;

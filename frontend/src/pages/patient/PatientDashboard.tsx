@@ -519,8 +519,9 @@ export const PatientDashboard: React.FC = () => {
               completed={progress.completed}
               total={progress.total}
               percentage={progress.percentage}
-              size={130}
+              size={128}
               strokeWidth={9}
+              responsiveSizeClass="w-24 h-24 sm:w-28 sm:h-28 lg:w-32 lg:h-32"
             />
           </div>
         </div>

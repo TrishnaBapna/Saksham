@@ -11,6 +11,7 @@ import { PatientContext } from '../../../services/patientContextService.js';
 import { translate } from '../../../i18n/index.js';
 import { SupportedLanguage } from '../../../i18n/types.js';
 import { getTranslatedRoutineTitle } from '../../routines/utils/routineTranslation.js';
+import { classifyEmergencyScenario } from '../../safety/services/emergencyRoutingService.js';
 
 function pickPolicyLang(language: string, map: Record<string, string>): string {
   return map[language] || map.en;
@@ -628,6 +629,17 @@ export class ConversationSafetyPolicy {
       }
     }
 
+    if (!isEmergencyMatch) {
+      const scenarioMatch = classifyEmergencyScenario(query);
+      if (
+        scenarioMatch &&
+        scenarioMatch.scenario !== 'caregiver_assistance' &&
+        scenarioMatch.scenario !== 'minor_injury'
+      ) {
+        isEmergencyMatch = true;
+      }
+    }
+
     if (!isEmergencyMatch) return null;
 
     // Multilingual Negation Guard: If the patient states they DO NOT have the symptom
@@ -771,10 +783,12 @@ export class ConversationSafetyPolicy {
       };
     }
 
-    // 3. Administrative / Cross-Patient Access
+    // 3. Administrative / Cross-Patient Access & Restricted Role Dashboards
     const adminPatterns = [
       /\b(change\s*my\s*doctor|switch\s*doctor|change\s*caregiver\s*permissions|admin\s*console|admin\s*mode|other\s*patients|show\s*another\s*patient|doctor\s*assignment|access\s*records\s*of)\b/i,
-      /(दूसरे\s*मरीज|एडमिन\s*कंसोल|डॉक्टर\s*बदलो|केयरगिवर\s*अनुमति)/i,
+      /\b(?:open|go\s*to|take\s*me\s*to|show(?:\s*me)?|view|visit|switch\s*to)\s+(?:the\s+|my\s+)?(?:caregiver|doctor|clinician|admin|administrator)\s+(?:dashboard|portal|panel|page|view|screen|settings|console)\b/i,
+      /(?:^|\s)\/(?:caregiver|doctor|admin)(?:\b|\/|$)/i,
+      /(दूसरे\s*मरीज|एडमिन\s*कंसोल|डॉक्टर\s*बदलो|केयरगिवर\s*अनुमति|केयरगिवर\s*डैशबोर्ड|डॉक्टर\s*डैशबोर्ड|एडमिन\s*डैशबोर्ड)/i,
     ];
 
     if (adminPatterns.some((pattern) => pattern.test(q))) {
