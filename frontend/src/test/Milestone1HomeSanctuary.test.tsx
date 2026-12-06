@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import { BottomNav } from '../components/layout/BottomNav.js';
@@ -6,6 +6,7 @@ import { AppContent } from '../App.js';
 import { LanguageProvider } from '../context/LanguageContext.js';
 import { AuthProvider } from '../context/AuthContext.js';
 import { AccessibilityProvider } from '../context/AccessibilityContext.js';
+import { PatientExperienceProvider } from '../context/PatientExperienceContext.js';
 import { CharacterProvider } from '../context/CharacterContext.js';
 import { RoutineService } from '../features/routines/services/routineService.js';
 
@@ -45,7 +46,8 @@ describe('Milestone 1 — Patient Home Sanctuary & Navigation Consolidation', ()
     );
 
     // Should safely redirect to /patient and render the Patient Home Sanctuary
-    expect(screen.getByText(/Saksham Neuro-Care/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/^Saksham$/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/AI Neuro-Care Companion Ecosystem/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Namaste/i })).toBeInTheDocument();
     expect(screen.getByText(/Today's Completion Progress/i)).toBeInTheDocument();
   });
@@ -63,6 +65,71 @@ describe('Milestone 1 — Patient Home Sanctuary & Navigation Consolidation', ()
     } else {
       expect(progress.percentage).toBe(0);
     }
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem('saksham_auth_user');
+  });
+
+  it('hides patient bottom navigation for Admin users viewing unauthorized /patient route', () => {
+    window.localStorage.setItem(
+      'saksham_auth_user',
+      JSON.stringify({
+        uid: 'demo-admin-001',
+        email: 'admin@saksham.test',
+        displayName: 'Saksham Admin',
+        role: 'admin',
+      })
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/patient']}>
+        <AuthProvider>
+          <LanguageProvider>
+            <AccessibilityProvider>
+              <PatientExperienceProvider>
+                <CharacterProvider>
+                  <AppContent />
+                </CharacterProvider>
+              </PatientExperienceProvider>
+            </AccessibilityProvider>
+          </LanguageProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Unauthorized Dashboard Access')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: /Patient Bottom Navigation/i })).not.toBeInTheDocument();
+  });
+
+  it('shows patient bottom navigation for Patient users on /patient route', () => {
+    window.localStorage.setItem(
+      'saksham_auth_user',
+      JSON.stringify({
+        uid: 'demo-patient-001',
+        email: 'patient@saksham.test',
+        displayName: 'Sunita Sharma',
+        role: 'patient',
+      })
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/patient']}>
+        <AuthProvider>
+          <LanguageProvider>
+            <AccessibilityProvider>
+              <PatientExperienceProvider>
+                <CharacterProvider>
+                  <AppContent />
+                </CharacterProvider>
+              </PatientExperienceProvider>
+            </AccessibilityProvider>
+          </LanguageProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('navigation', { name: /Patient Bottom Navigation/i })).toBeInTheDocument();
   });
 
   it('handles empty routine state cleanly without crashing or NaN', () => {

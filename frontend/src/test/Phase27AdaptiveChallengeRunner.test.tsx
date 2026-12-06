@@ -170,11 +170,11 @@ describe('Phase 2.7: Adaptive Independence Challenge Engine Validation', () => {
     fireEvent.click(finishBtn);
 
     // Modal pops up, onFinish has NOT been called yet
-    expect(screen.getByText(/Are you satisfied and ready to mark this routine activity completed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Complete "Morning Cardamom Tea"\?/i)).toBeInTheDocument();
     expect(mockOnFinish).not.toHaveBeenCalled();
 
     // Confirm explicitly
-    const confirmBtn = screen.getByRole('button', { name: /Yes, Complete!/i });
+    const confirmBtn = screen.getByTestId('complete-self-btn');
     fireEvent.click(confirmBtn);
 
     expect(mockOnFinish).toHaveBeenCalledWith('routine-morning-tea');

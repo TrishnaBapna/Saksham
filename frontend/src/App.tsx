@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext.js';
+import { AuthProvider, useAuthSafe } from './context/AuthContext.js';
 import { CharacterProvider } from './context/CharacterContext.js';
 import { AccessibilityProvider } from './context/AccessibilityContext.js';
 import { LanguageProvider } from './context/LanguageContext.js';
@@ -32,7 +32,9 @@ import { AshaHomeGuidePage } from './pages/patient/AshaHomeGuidePage.js';
 export const AppContent: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const auth = useAuthSafe();
   const { isHybrid } = usePatientExperienceSafe();
+  const isAdmin = auth?.currentUser?.role?.toUpperCase() === 'ADMIN';
 
   useEffect(() => {
     const handleNavigateEvent = (e: Event) => {
@@ -176,7 +178,7 @@ export const AppContent: React.FC = () => {
       {isPatientRoute && !isAuthRoute && (
         <>
           <FloatingUtilityHub />
-          {isHybrid && <BottomNav />}
+          {isHybrid && !isAdmin && <BottomNav />}
         </>
       )}
     </div>
