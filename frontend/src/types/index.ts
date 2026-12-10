@@ -284,6 +284,10 @@ export interface GameProgressSummary {
   currentTier: number;
   currentMechanicMode?: AdaptiveGameplayMode;
   appliedMechanics?: string[];
+  isManualOverride?: boolean;
+  overrideBy?: string;
+  overrideUpdatedAt?: string;
+  overrideReason?: string;
   totalSessions: number;
   completedSessions: number;
   incompleteSessions: number;
@@ -326,7 +330,11 @@ export type GamePatientFeedback =
   | 'I enjoyed this'
   | "I don't like this"
   | 'I need help'
-  | 'I want a break';
+  | 'I want a break'
+  | 'This is too easy.'
+  | 'Make it more challenging.'
+  | 'This is too difficult.'
+  | 'I need a break.';
 
 export interface GameSessionRecord {
   id: string;
@@ -358,6 +366,7 @@ export interface GameSessionRecord {
   difficultyAfter?: GameDifficulty;
   difficultyAdjustment?: DifficultyAdjustmentDirection;
   adjustmentReason?: string;
+  patientAcknowledgment?: string;
   adaptedTier?: number;
   mechanicMode?: AdaptiveGameplayMode;
   appliedMechanics?: string[];

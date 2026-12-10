@@ -10,9 +10,14 @@ import {
   GameProgressSummary,
   GameSessionRecord,
 } from '../../../types/index.js';
-import { db, isFirebaseConfigured } from '../../../services/firebase.js';
+import { auth, db, isFirebaseConfigured } from '../../../services/firebase.js';
 import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
-import { getEffectivePatientId, isGuestPatient } from '../../auth/services/identityService.js';
+import {
+  getEffectivePatientId,
+  isExplicitLocalDemo,
+  isGuestPatient,
+} from '../../auth/services/identityService.js';
+import { CaregiverService } from '../../caregiver/services/caregiverService.js';
 
 export type AdaptiveSyncStatus =
   | 'local-only'
@@ -33,6 +38,10 @@ export interface AdaptiveProfile {
   syncStatus?: AdaptiveSyncStatus;
   adaptationRationale: string;
   updatedAt: string;
+  isManualOverride?: boolean;
+  overrideBy?: string;
+  overrideUpdatedAt?: string;
+  overrideReason?: string;
 }
 
 export interface AdaptiveDifficultyConfig {
@@ -97,6 +106,7 @@ export interface AdaptiveSessionEvaluationOutcome {
   difficultyAfter: GameDifficulty;
   difficultyAdjustment: DifficultyAdjustmentDirection;
   adjustmentReason: string;
+  patientAcknowledgment?: string;
   completionStatus: CompletionStatus;
   normalizedAccuracy?: number;
 }
@@ -636,6 +646,15 @@ export class AdaptiveDifficultyService {
     ).slice(0, 30);
 
     if (cloudTime > localTime) {
+      if (localProfile.isManualOverride) {
+        return {
+          adopted: 'local',
+          profile: {
+            ...localProfile,
+            evaluatedSessionIds: mergedSessionIds,
+          },
+        };
+      }
       return {
         adopted: 'cloud',
         profile: {
@@ -812,9 +831,11 @@ export class AdaptiveDifficultyService {
         feedback.includes("don't like"),
       wantsChallenge:
         feedback.includes('more challenge') ||
+        feedback.includes('more challenging') ||
         feedback.includes('too easy'),
       wantsBreak:
         feedback.includes('want a break') ||
+        feedback.includes('need a break') ||
         feedback.includes('pause') ||
         feedback.includes("don't like"),
     };
@@ -1247,19 +1268,39 @@ export class AdaptiveDifficultyService {
       case 'game-household-uses':
         itemCount =
           activeDifficulty === 'Gentle'
-            ? 3
+            ? clampedTier >= 2
+              ? 4
+              : 3
             : activeDifficulty === 'Moderate'
             ? clampedTier >= 3
               ? 5
               : 4
             : 6;
         memorizationDelayMs =
-          activeDifficulty === 'Gentle' ? 1600 : activeDifficulty === 'Moderate' ? 1150 : 850;
+          activeDifficulty === 'Gentle'
+            ? clampedTier >= 2
+              ? 1350
+              : clampedTier === 0
+              ? 1750
+              : 1600
+            : activeDifficulty === 'Moderate'
+            ? clampedTier >= 3
+              ? 1000
+              : 1150
+            : 850;
         break;
 
       case 'game-daily-sequence':
         sequenceLength =
-          activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 5;
+          activeDifficulty === 'Gentle'
+            ? clampedTier >= 2
+              ? 4
+              : 3
+            : activeDifficulty === 'Moderate'
+            ? clampedTier >= 3
+              ? 5
+              : 4
+            : 5;
         itemCount = sequenceLength;
         break;
 
@@ -1268,24 +1309,38 @@ export class AdaptiveDifficultyService {
           activeDifficulty === 'Gentle' ? 2 : activeDifficulty === 'Moderate' ? 3 : 4;
         distractorCount =
           activeDifficulty === 'Gentle'
-            ? clampedTier === 0
-              ? 4
-              : 6
+            ? clampedTier >= 2
+              ? 6
+              : 4
             : activeDifficulty === 'Moderate'
-            ? 9
+            ? clampedTier >= 3
+              ? 10
+              : 8
             : 12;
         gridSize = itemCount + distractorCount;
         break;
 
       case 'game-pattern-completion':
         sequenceLength =
-          activeDifficulty === 'Gentle' ? 4 : activeDifficulty === 'Moderate' ? 5 : 6;
+          activeDifficulty === 'Gentle'
+            ? clampedTier >= 2
+              ? 5
+              : 4
+            : activeDifficulty === 'Moderate'
+            ? 5
+            : 6;
         choiceCount = activeDifficulty === 'Stimulating' ? 4 : 3;
         break;
 
       case 'game-word-garden':
         itemCount =
-          activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 5;
+          activeDifficulty === 'Gentle'
+            ? clampedTier >= 2
+              ? 4
+              : 3
+            : activeDifficulty === 'Moderate'
+            ? 4
+            : 5;
         choiceCount = activeDifficulty === 'Gentle' ? 3 : 4;
         break;
 
@@ -1295,15 +1350,39 @@ export class AdaptiveDifficultyService {
 
       case 'game-loved-ones-cues':
         choiceCount =
-          activeDifficulty === 'Gentle' ? 2 : activeDifficulty === 'Moderate' ? 3 : 4;
+          activeDifficulty === 'Gentle'
+            ? clampedTier >= 2
+              ? 3
+              : 2
+            : activeDifficulty === 'Moderate'
+            ? clampedTier >= 3
+              ? 4
+              : 3
+            : 4;
         break;
 
       case 'game-color-sequence':
       case 'game-melody-sequence':
         sequenceLength =
-          activeDifficulty === 'Gentle' ? 3 : activeDifficulty === 'Moderate' ? 4 : 5;
+          activeDifficulty === 'Gentle'
+            ? clampedTier >= 2
+              ? 4
+              : 3
+            : activeDifficulty === 'Moderate'
+            ? clampedTier >= 3
+              ? 5
+              : 4
+            : 5;
         memorizationDelayMs =
-          activeDifficulty === 'Gentle' ? 1100 : activeDifficulty === 'Moderate' ? 850 : 650;
+          activeDifficulty === 'Gentle'
+            ? clampedTier >= 2
+              ? 950
+              : clampedTier === 0
+              ? 1250
+              : 1100
+            : activeDifficulty === 'Moderate'
+            ? 850
+            : 650;
         break;
 
       case 'game-shape-match':
@@ -1450,9 +1529,14 @@ export class AdaptiveDifficultyService {
     let nextHighClarity = meta.highClarityMode;
     let adjustment: DifficultyAdjustmentDirection = 'unchanged';
     let rationale = current.adaptationRationale;
+    let patientAcknowledgment = 'Keeping your comfortable pace steady.';
 
-    // 1. Explicit patient comfort request always takes gentle priority
-    if (wantsEasier) {
+    // 0. Active caregiver manual override prevents automatic difficulty changes
+    if (current.isManualOverride) {
+      rationale = `Caregiver difficulty override (${current.currentDifficulty}) is active — automatic adjustment paused.`;
+      patientAcknowledgment = 'Your caregiver has set this comfortable pace for you.';
+    } else if (wantsEasier) {
+      // 1. Explicit patient comfort request always takes gentle priority
       nextDifficulty = this.stepDifficultyDown(current.currentDifficulty);
       nextPacing = PACING_BY_DIFFICULTY[nextDifficulty];
       nextComfortableCount = 0;
@@ -1464,18 +1548,24 @@ export class AdaptiveDifficultyService {
         adjustment = 'decreased';
         nextReversalCooldown = config.cooldownSessionsAfterAdjustment;
         rationale = `Patient asked for an easier pace — gently adjusted to ${nextDifficulty} with supportive hints.`;
+        patientAcknowledgment =
+          "Thank you for letting us know — we've made the next round gentler with helpful cues.";
       } else {
         nextReversalCooldown = config.cooldownSessionsAfterAdjustment;
         rationale =
           'Staying in Gentle comfort mode with extra visual clarity and reassuring hints available.';
+        patientAcknowledgment =
+          "Thank you for letting us know — we're keeping things extra gentle with clear helpful cues.";
       }
-    } else if (!metrics.completed || completionStatus !== 'completed') {
-      // 2. Incomplete / interrupted session rule: NEVER penalize or treat as cognitive struggle!
+    } else if (!metrics.completed || completionStatus !== 'completed' || wantsBreak) {
+      // 2. Incomplete / interrupted / break session rule: NEVER penalize or treat as cognitive struggle!
       // Preserve consecutive counts safely and keep difficulty unchanged.
-      rationale =
-        completionStatus === 'interrupted'
-          ? 'Session interrupted — your current comfort level stays steady without any penalty.'
-          : 'Paused before finishing — your comfortable pace is saved and ready whenever you return.';
+      rationale = wantsBreak
+        ? 'Patient took a calm break — your comfortable pace is saved without any penalty.'
+        : completionStatus === 'interrupted'
+        ? 'Session interrupted — your current comfort level stays steady without any penalty.'
+        : 'Paused before finishing — your comfortable pace is saved and ready whenever you return.';
+      patientAcknowledgment = 'Take all the time you need. Your comfortable pace is saved.';
     } else {
       // 3. Completed session evaluation
       const accuracyMeetsComfort =
@@ -1503,15 +1593,22 @@ export class AdaptiveDifficultyService {
             nextReversalCooldown = config.cooldownSessionsAfterAdjustment;
             adjustment = 'decreased';
             rationale = `Consistent extra effort noticed across ${config.sessionsToDecrease} sessions — gently stepping to ${nextDifficulty} with clearer cues.`;
+            patientAcknowledgment =
+              "We've made the next round a little gentler so it feels comfortable.";
           } else {
             nextTier = 0;
             rationale =
               'Keeping Gentle mode extra supportive with slower pacing and clear helpful cues.';
+            patientAcknowledgment =
+              'Keeping things calm and steady with helpful cues for your next round.';
           }
         } else {
           // Stay at current difficulty for now, gently lower sub-tier/enable hints for next round
           nextTier = Math.max(0, nextTier - 1);
           rationale = `Took a little extra time on this round — keeping ${current.currentDifficulty} steady while adding gentler hints for next time.`;
+          patientAcknowledgment = wantsChallenge
+            ? "Thank you for sharing — we'll keep things calm and steady so every round feels comfortable."
+            : 'Keeping your comfortable pace steady with helpful cues ready for next time.';
         }
       } else if (frequentHintsUsed) {
         // Frequent hint reliance prevents premature step-up without punitive downgrade
@@ -1519,12 +1616,18 @@ export class AdaptiveDifficultyService {
         nextAssistiveHints = true;
         nextHighClarity = true;
         rationale = `Completed smoothly with ${hintsUsed} helpful hints — keeping ${current.currentDifficulty} steady with supportive cues.`;
+        patientAcknowledgment = wantsChallenge
+          ? "Thank you for sharing — we'll keep things calm and steady so every round feels comfortable."
+          : 'Great job finishing! Keeping your comfortable pace steady with helpful cues.';
       } else if (accuracyMeetsComfort && mistakesWithinComfort && !wantsBreak) {
         nextStruggleCount = 0;
 
         if (nextReversalCooldown > 0) {
           nextReversalCooldown -= 1;
           rationale = `Settling comfortably at ${current.currentDifficulty} after recent adjustment before considering further progression.`;
+          patientAcknowledgment = wantsChallenge
+            ? "Glad that felt comfortable! Keeping things steady for one more round before adding more challenge."
+            : 'Wonderful — keeping this comfortable pace just as it is.';
         } else {
           nextComfortableCount += 1;
 
@@ -1554,29 +1657,55 @@ export class AdaptiveDifficultyService {
             rationale = wantsChallenge
               ? `Patient feedback and ${config.sessionsToIncrease} smooth sessions observed — gently progressing to ${nextDifficulty}.`
               : `Completed ${config.sessionsToIncrease} comfortable sessions smoothly — gently stepping up to ${nextDifficulty}.`;
+            patientAcknowledgment =
+              "You've been doing wonderfully! Gently stepping up to a slightly livelier pace.";
           } else if (current.currentDifficulty === 'Stimulating') {
             nextTier = 4;
             nextAssistiveHints = false;
             rationale = 'Maintaining confident rhythm at Stimulating pace.';
+            patientAcknowledgment = 'Wonderful — keeping this engaging pace steady.';
           } else {
-            // Subtle positive tier refinement inside current level before full difficulty step-up
-            if (current.currentDifficulty === 'Gentle') nextTier = 1;
-            if (current.currentDifficulty === 'Moderate' && nextComfortableCount >= 2) {
+            // Modest within-level tier refinement so the very next round responds meaningfully without abrupt jumps
+            if (current.currentDifficulty === 'Gentle') {
+              nextTier = wantsChallenge ? 2 : 1;
+              if (wantsChallenge && (normalizedAccuracy === undefined || normalizedAccuracy >= 0.85)) {
+                nextAssistiveHints = false;
+              }
+            } else if (
+              current.currentDifficulty === 'Moderate' &&
+              (nextComfortableCount >= 2 || wantsChallenge)
+            ) {
               nextTier = 3;
             }
             rationale = wantsChallenge
-              ? `Comfortable session recorded (${nextComfortableCount}/${config.sessionsToIncrease} toward gradual progression). Noted interest in more challenge.`
+              ? `Comfortable session recorded (${nextComfortableCount}/${config.sessionsToIncrease} toward gradual progression). Applied modest next-round challenge increase at ${current.currentDifficulty} (tier ${nextTier}).`
               : `Comfortable session recorded (${nextComfortableCount}/${config.sessionsToIncrease} toward gentle progression).`;
+            patientAcknowledgment = wantsChallenge
+              ? "Glad that felt easy! We've made the next round slightly livelier while keeping your comfortable pace."
+              : 'Wonderful — keeping this comfortable pace steady.';
           }
         }
       } else {
-        // Mixed/moderate completed performance (e.g. ~60-79% accuracy or 2 mistakes): hold steady calmly
+        // Mixed/moderate completed performance (e.g. ~55-79% accuracy or 2 mistakes): hold difficulty steady calmly
         nextStruggleCount = 0;
         if (normalizedAccuracy !== undefined && normalizedAccuracy < 0.7) {
           nextAssistiveHints = true;
           nextHighClarity = true;
+          rationale = `Balanced session completed — maintaining ${current.currentDifficulty} pace comfortably.`;
+          patientAcknowledgment = wantsChallenge
+            ? "Thank you for sharing — we'll keep your current pace steady so every round feels comfortable."
+            : 'Keeping your comfortable pace steady.';
+        } else if (wantsChallenge) {
+          // Solid moderate performance (70-79%) + "Too easy": allow a gentle within-level tier nudge without jumping difficulty
+          if (current.currentDifficulty === 'Gentle') nextTier = Math.max(nextTier, 2);
+          if (current.currentDifficulty === 'Moderate') nextTier = Math.max(nextTier, 3);
+          rationale = `Balanced session with patient request for more challenge — maintaining ${current.currentDifficulty} and gently tuning sub-tier ${nextTier} for next round.`;
+          patientAcknowledgment =
+            "Thank you for letting us know! Tuning the next round slightly livelier while keeping your comfortable level.";
+        } else {
+          rationale = `Balanced session completed — maintaining ${current.currentDifficulty} pace comfortably.`;
+          patientAcknowledgment = 'Wonderful — keeping this comfortable pace just as it is.';
         }
-        rationale = `Balanced session completed — maintaining ${current.currentDifficulty} pace comfortably.`;
       }
     }
 
@@ -1636,6 +1765,10 @@ export class AdaptiveDifficultyService {
       syncStatus: initialSyncStatus,
       adaptationRationale: rationale,
       updatedAt: nowIso,
+      isManualOverride: current.isManualOverride,
+      overrideBy: current.overrideBy,
+      overrideUpdatedAt: current.overrideUpdatedAt,
+      overrideReason: current.overrideReason,
     };
 
     const cacheKey = this.getGameCacheKey(effectiveId, gameId);
@@ -1704,6 +1837,7 @@ export class AdaptiveDifficultyService {
       difficultyAfter: nextDifficulty,
       difficultyAdjustment: adjustment,
       adjustmentReason: rationale,
+      patientAcknowledgment,
       completionStatus,
       normalizedAccuracy,
     };
@@ -1824,6 +1958,10 @@ export class AdaptiveDifficultyService {
           currentMechanicMode:
             lastAdjustment?.mechanicMode || computedMechanics.mode,
           appliedMechanics: activeMechanics,
+          isManualOverride: Boolean(profile.isManualOverride),
+          overrideBy: profile.overrideBy,
+          overrideUpdatedAt: profile.overrideUpdatedAt,
+          overrideReason: profile.overrideReason,
           totalSessions: sorted.length,
           completedSessions: completed.length,
           incompleteSessions: incomplete.length,
@@ -1895,7 +2033,9 @@ export class AdaptiveDifficultyService {
     let nextStruggleCount = current.consecutiveStruggleSessions;
     let rationale = current.adaptationRationale;
 
-    if (isStruggling) {
+    if (current.isManualOverride) {
+      rationale = `Caregiver difficulty override (${current.currentDifficulty}) is active — automatic adjustment paused.`;
+    } else if (isStruggling) {
       nextStruggleCount += 1;
       nextComfortableCount = 0;
 
@@ -1963,6 +2103,10 @@ export class AdaptiveDifficultyService {
       syncStatus: initialSyncStatus,
       adaptationRationale: rationale,
       updatedAt: new Date().toISOString(),
+      isManualOverride: current.isManualOverride,
+      overrideBy: current.overrideBy,
+      overrideUpdatedAt: current.overrideUpdatedAt,
+      overrideReason: current.overrideReason,
     };
 
     this.inMemoryProfiles[effectiveId] = updatedProfile;
@@ -2058,5 +2202,160 @@ export class AdaptiveDifficultyService {
     }
 
     return def;
+  }
+
+  /**
+   * Verifies that the authenticated actor is an actively assigned caregiver
+   * for the target patient with activity monitoring permission.
+   */
+  private static async verifyCaregiverOverrideAuthorization(
+    patientId: string,
+    actorUid?: string
+  ): Promise<string> {
+    const effectivePatientId = getEffectivePatientId({ uid: patientId });
+    const firebaseUid = auth?.currentUser?.uid;
+
+    if (firebaseUid && actorUid && actorUid !== firebaseUid) {
+      throw new Error('Unauthorized: Authenticated user does not match caregiver identity.');
+    }
+
+    let resolvedActorUid = firebaseUid;
+    if (!resolvedActorUid) {
+      // Production sessions require an authenticated Firebase UID.
+      // Only explicit localhost demo caregiver or Vitest test harness may supply an identity without Firebase Auth.
+      const isVitest = typeof process !== 'undefined' && Boolean(process.env?.VITEST);
+      if (isExplicitLocalDemo() && actorUid === 'demo-caregiver-001') {
+        resolvedActorUid = actorUid;
+      } else if (isVitest && actorUid) {
+        resolvedActorUid = actorUid;
+      }
+    }
+
+    if (!resolvedActorUid) {
+      throw new Error('Unauthorized: Authenticated caregiver session is required.');
+    }
+
+    if (resolvedActorUid === effectivePatientId) {
+      throw new Error('Unauthorized: Patient accounts cannot apply caregiver difficulty overrides.');
+    }
+
+    const connection = await CaregiverService.getConnectedPatient(
+      resolvedActorUid,
+      effectivePatientId
+    );
+    if (
+      connection.relationshipStatus !== 'active' ||
+      connection.patientId !== effectivePatientId ||
+      connection.permissions?.canMonitorActivities === false
+    ) {
+      throw new Error(
+        'Unauthorized: Caregiver is not actively assigned to manage activities for this patient.'
+      );
+    }
+
+    return resolvedActorUid;
+  }
+
+  /**
+   * Applies a caregiver-requested manual difficulty override for a specific game.
+   * Enforces active caregiver-patient authorization and persists locally across reloads.
+   * Note: Firestore security rules restrict users/{uid}/adaptiveProfiles writes to the patient owner,
+   * so cross-device cloud sync of caregiver overrides is not available without a rules update.
+   */
+  public static async setCaregiverDifficultyOverride(params: {
+    patientId: string;
+    gameId: string;
+    targetDifficulty: GameDifficulty;
+    caregiverId?: string;
+    reason?: string;
+  }): Promise<AdaptiveProfile> {
+    const effectivePatientId = getEffectivePatientId({ uid: params.patientId });
+    const authorizedUid = await this.verifyCaregiverOverrideAuthorization(
+      effectivePatientId,
+      params.caregiverId
+    );
+
+    const current = this.getGameProfile(effectivePatientId, params.gameId);
+    const meta = this.getGameMetadata(effectivePatientId, params.gameId);
+    const nowIso = new Date().toISOString();
+    const nextPacing = PACING_BY_DIFFICULTY[params.targetDifficulty];
+    const nextTier = BASE_TIER_BY_DIFFICULTY[params.targetDifficulty];
+
+    const updatedProfile: AdaptiveProfile = {
+      ...current,
+      patientId: effectivePatientId,
+      currentDifficulty: params.targetDifficulty,
+      pacing: nextPacing,
+      consecutiveComfortableSessions: 0,
+      consecutiveStruggleSessions: 0,
+      isManualOverride: true,
+      overrideBy: authorizedUid,
+      overrideUpdatedAt: nowIso,
+      overrideReason:
+        params.reason ||
+        `Caregiver set comfort level to ${params.targetDifficulty}.`,
+      adaptationRationale:
+        params.reason ||
+        `Caregiver Override: Set to ${params.targetDifficulty} pace (${nextPacing}).`,
+      syncStatus: isGuestPatient(effectivePatientId) ? 'local-only' : 'offline-pending',
+      updatedAt: nowIso,
+    };
+
+    const nextMeta: AdaptiveGameMetadata = {
+      ...meta,
+      gameId: params.gameId,
+      tier: nextTier,
+      assistiveHintsEnabled: params.targetDifficulty === 'Gentle',
+      highClarityMode: params.targetDifficulty === 'Gentle',
+    };
+    this.saveGameMetadata(effectivePatientId, params.gameId, nextMeta);
+
+    const cacheKey = this.getGameCacheKey(effectivePatientId, params.gameId);
+    this.inMemoryGameProfiles[cacheKey] = updatedProfile;
+    this.safeSetItem(
+      this.getGameProfileStorageKey(effectivePatientId, params.gameId),
+      JSON.stringify(updatedProfile)
+    );
+
+    return updatedProfile;
+  }
+
+  /**
+   * Restores automatic adaptive progression for a specific game after a caregiver override.
+   */
+  public static async restoreAutomaticAdaptation(params: {
+    patientId: string;
+    gameId: string;
+    caregiverId?: string;
+  }): Promise<AdaptiveProfile> {
+    const effectivePatientId = getEffectivePatientId({ uid: params.patientId });
+    await this.verifyCaregiverOverrideAuthorization(effectivePatientId, params.caregiverId);
+
+    const current = this.getGameProfile(effectivePatientId, params.gameId);
+    const nowIso = new Date().toISOString();
+
+    const updatedProfile: AdaptiveProfile = {
+      ...current,
+      patientId: effectivePatientId,
+      consecutiveComfortableSessions: 0,
+      consecutiveStruggleSessions: 0,
+      isManualOverride: false,
+      overrideBy: undefined,
+      overrideUpdatedAt: undefined,
+      overrideReason: undefined,
+      adaptationRationale:
+        'Automatic adaptive progression restored by caregiver.',
+      syncStatus: isGuestPatient(effectivePatientId) ? 'local-only' : 'offline-pending',
+      updatedAt: nowIso,
+    };
+
+    const cacheKey = this.getGameCacheKey(effectivePatientId, params.gameId);
+    this.inMemoryGameProfiles[cacheKey] = updatedProfile;
+    this.safeSetItem(
+      this.getGameProfileStorageKey(effectivePatientId, params.gameId),
+      JSON.stringify(updatedProfile)
+    );
+
+    return updatedProfile;
   }
 }

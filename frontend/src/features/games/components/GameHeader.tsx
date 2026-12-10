@@ -1,7 +1,7 @@
 import React from 'react';
 import { GameItem, GameDifficulty } from '../../../types/index.js';
 import { useLanguage } from '../../../context/LanguageContext.js';
-import { ArrowLeft, Pause, Play, RotateCcw, Clock, Sparkles, HelpCircle } from 'lucide-react';
+import { ArrowLeft, Pause, Play } from 'lucide-react';
 
 interface GameHeaderProps {
   game: GameItem;
@@ -9,9 +9,9 @@ interface GameHeaderProps {
   onChangeDifficulty: (diff: GameDifficulty) => void;
   isPaused: boolean;
   onTogglePause: () => void;
-  onRestart: () => void;
+  onRestart?: () => void;
   onExit: () => void;
-  elapsedSeconds: number;
+  elapsedSeconds?: number;
   onHelp?: () => void;
 }
 
@@ -21,10 +21,10 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
   onChangeDifficulty,
   isPaused,
   onTogglePause,
-  onRestart,
+  onRestart: _onRestart,
   onExit,
-  elapsedSeconds,
-  onHelp
+  elapsedSeconds: _elapsedSeconds,
+  onHelp: _onHelp
 }) => {
   const { t, language } = useLanguage();
   const headerUi = (
@@ -130,12 +130,6 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
   };
   const localizedDiff = t(`games.difficulty_${currentDifficulty.toLowerCase()}` as any) || currentDifficulty;
 
-  const formatTime = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
-
   const difficulties: GameDifficulty[] = ['Gentle', 'Moderate', 'Stimulating'];
 
   const cycleDifficulty = () => {
@@ -167,40 +161,12 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
             </h2>
             <div className="flex items-center space-x-2 text-[11px] text-gray-500">
               <span className="font-semibold text-purple-700">{t(`game.category.${game.category}`) || game.categoryLabel}</span>
-              <span>•</span>
-              <span className="flex items-center space-x-1" aria-label={headerUi.elapsedAria(formatTime(elapsedSeconds))}>
-                <Clock className="w-3 h-3 text-gray-400" aria-hidden="true" />
-                <span>{formatTime(elapsedSeconds)}</span>
-              </span>
             </div>
           </div>
         </div>
 
-        {/* Action Controls */}
-        <div className="flex items-center space-x-1.5">
-          {/* Reorientation / Help Action */}
-          {onHelp && (
-            <button
-              type="button"
-              onClick={onHelp}
-              className="inline-flex items-center space-x-1 px-3 py-2 min-h-[44px] rounded-2xl bg-lavender-50 hover:bg-lavender-100 border border-purple-200 text-purple-800 font-bold text-xs transition shadow-2xs focus:outline-none focus:ring-2 focus:ring-purple-300 cursor-pointer"
-              aria-label={headerUi.helpAria}
-              title={headerUi.helpAria}
-            >
-              <HelpCircle className="w-4 h-4 text-purple-600" aria-hidden="true" />
-              <span>{t('games.help_button') || 'Help'}</span>
-            </button>
-          )}
-
-          {/* Subtle Auto-Adaptive Indicator */}
-          <span
-            className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl border border-purple-200 bg-lavender-50 text-[11px] font-bold text-purple-900 shadow-2xs items-center gap-1"
-            title={headerUi.adaptiveTitle}
-          >
-            <Sparkles className="w-3 h-3 text-purple-600" aria-hidden="true" />
-            <span>{t('games.auto_adaptive') || 'Auto-Adaptive'}</span>
-          </span>
-
+        {/* Action Controls: Minimal Pause / Resume (48px+ touch target) */}
+        <div className="flex items-center space-x-2">
           {/* Accessible / Test override hook (hidden from patient visual interface) */}
           <button
             onClick={cycleDifficulty}
@@ -211,30 +177,20 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
             {headerUi.levelPrefix} {localizedDiff}
           </button>
 
-          {/* Pause / Resume */}
+          {/* Pause / Take a Break */}
           <button
             type="button"
             onClick={onTogglePause}
-            className={`p-2.5 min-h-[44px] min-w-[44px] rounded-2xl flex items-center justify-center transition cursor-pointer ${
+            className={`px-3.5 py-2.5 min-h-[48px] min-w-[48px] rounded-2xl flex items-center justify-center gap-1.5 text-xs font-bold transition cursor-pointer ${
               isPaused
                 ? 'bg-rose-500 text-white animate-pulse'
-                : 'bg-lavender-50 hover:bg-lavender-100 text-purple-700 border border-purple-200 shadow-2xs'
+                : 'bg-lavender-50 hover:bg-lavender-100 text-purple-800 border border-purple-200 shadow-2xs'
             }`}
             title={isPaused ? headerUi.resume : headerUi.pause}
             aria-label={isPaused ? headerUi.resume : headerUi.pause}
           >
-            {isPaused ? <Play className="w-4 h-4 ml-0.5" aria-hidden="true" /> : <Pause className="w-4 h-4" aria-hidden="true" />}
-          </button>
-
-          {/* Restart */}
-          <button
-            type="button"
-            onClick={onRestart}
-            className="p-2.5 min-h-[44px] min-w-[44px] rounded-2xl bg-lavender-50 hover:bg-lavender-100 text-purple-700 border border-purple-200 flex items-center justify-center transition shadow-2xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-300"
-            title={headerUi.restart}
-            aria-label={headerUi.restart}
-          >
-            <RotateCcw className="w-4 h-4" aria-hidden="true" />
+            {isPaused ? <Play className="w-4 h-4" aria-hidden="true" /> : <Pause className="w-4 h-4" aria-hidden="true" />}
+            <span>{isPaused ? headerUi.resume : headerUi.pause}</span>
           </button>
         </div>
       </div>

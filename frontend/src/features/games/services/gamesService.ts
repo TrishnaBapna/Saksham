@@ -709,6 +709,7 @@ export class GamesService {
         difficultyAfter: perGameOutcome.difficultyAfter,
         difficultyAdjustment: perGameOutcome.difficultyAdjustment,
         adjustmentReason: perGameOutcome.adjustmentReason,
+        patientAcknowledgment: perGameOutcome.patientAcknowledgment,
         adaptedTier: perGameOutcome.adaptedParams.tier,
         mechanicMode:
           baseRecord.mechanicMode || perGameOutcome.adaptedParams.mechanics?.mode,

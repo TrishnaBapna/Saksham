@@ -20,14 +20,18 @@ import {
   CaregiverReportService,
   CaregiverObservationReportData,
 } from '../services/caregiverReportService.js';
+import { CaregiverService } from '../services/caregiverService.js';
+import { AdaptiveDifficultyService } from '../../games/services/adaptiveDifficultyService.js';
 import { GamesService } from '../../games/services/gamesService.js';
 import { formatMechanicModeLabel } from '../../games/utils/adaptiveMechanics.js';
 import {
+  GameDifficulty,
   GameSessionRecord,
   RoutineAttemptRecord,
   RoutineItem,
 } from '../../../types/index.js';
 import { useLanguage } from '../../../context/LanguageContext.js';
+import { useAuthSafe } from '../../../context/AuthContext.js';
 
 interface CaregiverObservationReportProps {
   patientId: string;
@@ -45,9 +49,46 @@ export const CaregiverObservationReport: React.FC<CaregiverObservationReportProp
   className = '',
 }) => {
   const { t } = useLanguage();
+  const authContext = useAuthSafe();
+  const currentUser = authContext?.currentUser;
   const [cloudGameSessions, setCloudGameSessions] = useState<GameSessionRecord[] | undefined>(
     undefined
   );
+  const [canManageDifficulty, setCanManageDifficulty] = useState(false);
+  const [overrideRevision, setOverrideRevision] = useState(0);
+  const [overrideError, setOverrideError] = useState<string | null>(null);
+  const [pendingGameId, setPendingGameId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const isCaregiverActor =
+      Boolean(currentUser?.uid) &&
+      currentUser?.role?.toLowerCase() === 'caregiver' &&
+      currentUser?.uid !== patientId;
+
+    if (!isCaregiverActor || !currentUser?.uid) {
+      setCanManageDifficulty(false);
+      return;
+    }
+
+    CaregiverService.getConnectedPatient(currentUser.uid, patientId)
+      .then((conn) => {
+        if (!cancelled) {
+          setCanManageDifficulty(
+            conn.relationshipStatus === 'active' &&
+              conn.patientId === patientId &&
+              conn.permissions?.canMonitorActivities !== false
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCanManageDifficulty(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.uid, currentUser?.role, patientId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,7 +114,46 @@ export const CaregiverObservationReport: React.FC<CaregiverObservationReportProp
       history,
       cloudGameSessions
     );
-  }, [patientId, patientName, routines, history, cloudGameSessions]);
+  }, [patientId, patientName, routines, history, cloudGameSessions, overrideRevision]);
+
+  const handleDifficultyOverride = async (gameId: string, targetDifficulty: GameDifficulty) => {
+    setOverrideError(null);
+    setPendingGameId(gameId);
+    try {
+      await AdaptiveDifficultyService.setCaregiverDifficultyOverride({
+        patientId,
+        gameId,
+        targetDifficulty,
+        caregiverId: currentUser?.uid,
+      });
+      setOverrideRevision((r) => r + 1);
+    } catch (err) {
+      setOverrideError(
+        err instanceof Error ? err.message : 'Unable to update game difficulty.'
+      );
+    } finally {
+      setPendingGameId(null);
+    }
+  };
+
+  const handleRestoreAutomatic = async (gameId: string) => {
+    setOverrideError(null);
+    setPendingGameId(gameId);
+    try {
+      await AdaptiveDifficultyService.restoreAutomaticAdaptation({
+        patientId,
+        gameId,
+        caregiverId: currentUser?.uid,
+      });
+      setOverrideRevision((r) => r + 1);
+    } catch (err) {
+      setOverrideError(
+        err instanceof Error ? err.message : 'Unable to restore automatic adaptation.'
+      );
+    } finally {
+      setPendingGameId(null);
+    }
+  };
 
   const handlePrint = () => {
     window.print();
@@ -223,16 +303,34 @@ export const CaregiverObservationReport: React.FC<CaregiverObservationReportProp
           </span>
         </div>
 
+        {overrideError && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800"
+          >
+            {overrideError}
+          </div>
+        )}
+
         {report.cognitiveEngagement.perGameProgress.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {report.cognitiveEngagement.perGameProgress.map((item) => (
               <div
                 key={item.gameId}
+                data-testid={`caregiver-game-card-${item.gameId}`}
                 className="p-3 rounded-2xl bg-indigo-50/40 border border-indigo-100 space-y-1.5 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-gray-900 truncate">{item.gameTitle}</span>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                    {item.isManualOverride && (
+                      <span
+                        data-testid={`override-badge-${item.gameId}`}
+                        className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px] border border-amber-300"
+                      >
+                        Caregiver Override
+                      </span>
+                    )}
                     {item.currentMechanicMode && (
                       <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold text-[10px] border border-emerald-200">
                         {formatMechanicModeLabel(item.currentMechanicMode)}
@@ -262,6 +360,46 @@ export const CaregiverObservationReport: React.FC<CaregiverObservationReportProp
                       : ''}
                     {item.lastAdjustment.reason}
                   </p>
+                )}
+                {canManageDifficulty && (
+                  <div className="pt-2 mt-1 border-t border-indigo-100/80 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                        Caregiver Difficulty Control
+                      </span>
+                      {item.isManualOverride && (
+                        <button
+                          type="button"
+                          disabled={pendingGameId === item.gameId}
+                          onClick={() => handleRestoreAutomatic(item.gameId)}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 font-semibold text-[10px] transition cursor-pointer disabled:opacity-50"
+                        >
+                          Restore Automatic Adaptation
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5" role="group" aria-label={`Set difficulty for ${item.gameTitle}`}>
+                      {(['Gentle', 'Moderate', 'Stimulating'] as GameDifficulty[]).map((level) => {
+                        const isSelected = item.currentDifficulty === level;
+                        return (
+                          <button
+                            key={level}
+                            type="button"
+                            disabled={pendingGameId === item.gameId}
+                            aria-pressed={isSelected}
+                            onClick={() => handleDifficultyOverride(item.gameId, level)}
+                            className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer disabled:opacity-50 ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                : 'bg-white text-indigo-900 border-indigo-200 hover:bg-indigo-50'
+                            }`}
+                          >
+                            {level}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
               </div>
             ))}

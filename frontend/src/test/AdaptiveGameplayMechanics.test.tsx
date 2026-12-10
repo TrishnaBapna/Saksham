@@ -92,40 +92,43 @@ describe('Adaptive Gameplay Mechanics Transformation (21 Games + Decluttered Lob
     expect(screen.queryByText(/Auto-Adaptive Active/i)).toBeNull();
     expect(screen.queryByText(/Comfort-Attuned/i)).toBeNull();
 
-    // Library of all 21 games remains intact
-    const playBtns = screen.getAllByRole('button', { name: /(Play Game|Start activity):/i });
-    expect(playBtns.length).toBe(21);
+    // Default curated lobby shows 7 primary games; expanding Explore More Activities reveals 7 secondary games (21 remain in catalogue)
+    const primaryPlayBtns = screen.getAllByRole('button', { name: /(Play Game|Start activity):/i });
+    expect(primaryPlayBtns.length).toBe(7);
+    expect(GamesService.getAllGames().length).toBe(21);
+
+    fireEvent.click(screen.getByTestId('explore-more-activities-toggle'));
+    const expandedPlayBtns = screen.getAllByRole('button', { name: /(Play Game|Start activity):/i });
+    expect(expandedPlayBtns.length).toBe(14);
   });
 
-  it('2. launches dedicated runners for previously disconnected catalogue entries directly inside MindGames', () => {
+  it('2. launches dedicated runners for curated primary & secondary catalogue entries directly inside MindGames', () => {
     renderWithProviders(<MindGames />);
 
-    // Warm Object Recall
+    // Warm Object Recall (primary)
     fireEvent.click(screen.getByRole('button', { name: /Play Game: Warm Object Recall/i }));
     expect(screen.getByText(/I am Ready to Recall/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Exit game and return to Mind Games library/i }));
 
-    // Spot the Difference
-    fireEvent.click(screen.getByRole('button', { name: /Play Game: Spot the Peaceful Change/i }));
-    expect(screen.getByText(/Scene A • Peaceful Morning/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Exit game and return to Mind Games library/i }));
-
-    // Symmetric Symbol Harmony
-    fireEvent.click(screen.getByRole('button', { name: /Play Game: Symmetric Symbol Harmony/i }));
-    expect(screen.getByText(/Target Rangoli Motif/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Exit game and return to Mind Games library/i }));
-
-    // Household Word Riddles
-    fireEvent.click(screen.getByRole('button', { name: /Play Game: Household Word Riddles/i }));
-    expect(screen.getByText(/Show Helpful Clue/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Exit game and return to Mind Games library/i }));
-
-    // Everyday Helpers
+    // Everyday Helpers (primary)
     fireEvent.click(screen.getByRole('button', { name: /Play Game: Everyday Object Helpers/i }));
     expect(screen.getByText(/Task: Reading the morning newspaper/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Exit game and return to Mind Games library/i }));
 
-    // Musical Color Chimes variant (game-melody-sequence)
+    // Expand secondary activities
+    fireEvent.click(screen.getByTestId('explore-more-activities-toggle'));
+
+    // Spot the Difference (secondary)
+    fireEvent.click(screen.getByRole('button', { name: /Play Game: Spot the Peaceful Change/i }));
+    expect(screen.getByText(/Scene A • Peaceful Morning/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Exit game and return to Mind Games library/i }));
+
+    // Symmetric Symbol Harmony (secondary — toggle remains expanded across active play)
+    fireEvent.click(screen.getByRole('button', { name: /Play Game: Symmetric Symbol Harmony/i }));
+    expect(screen.getByText(/Target Rangoli Motif/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Exit game and return to Mind Games library/i }));
+
+    // Musical Color Chimes variant (game-melody-sequence, secondary)
     fireEvent.click(screen.getByRole('button', { name: /Play Game: Gentle Color Sequence/i }));
     expect(screen.getByText(/Musical Color Chimes/i)).toBeInTheDocument();
   });

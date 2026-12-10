@@ -5,7 +5,6 @@ import { useLanguage } from '../../context/LanguageContext.js';
 import { useAccessibility } from '../../context/AccessibilityContext.js';
 import {
   GameAdaptiveParameters,
-  GameCategory,
   GameDifficulty,
   GameItem,
   GamePacing,
@@ -21,11 +20,30 @@ import {
 } from '../../features/auth/services/identityService.js';
 import { SpeechService } from '../../services/speechService.js';
 import { GameCard } from '../../features/games/components/GameCard.js';
-import { GameCategoryFilter } from '../../features/games/components/GameCategoryFilter.js';
 import { GameHeader } from '../../features/games/components/GameHeader.js';
 import { AshaGameCompanion } from '../../features/games/components/AshaGameCompanion.js';
 import { GameSessionFeedbackModal } from '../../features/games/components/GameSessionFeedbackModal.js';
 import { ErrorBoundary } from '../../components/common/ErrorBoundary.js';
+
+export const PRIMARY_PATIENT_GAME_IDS = [
+  'game-matching',
+  'game-loved-ones-cues',
+  'game-objects-recall',
+  'game-daily-sequence',
+  'game-visual-search',
+  'game-color-sequence',
+  'game-household-uses',
+] as const;
+
+export const SECONDARY_PATIENT_GAME_IDS = [
+  'game-shape-match',
+  'game-spot-difference',
+  'game-pattern-completion',
+  'game-symbol-matching',
+  'game-word-garden',
+  'game-alternating-taps',
+  'game-melody-sequence',
+] as const;
 
 // Interactive game runners (Original 7 + Legacy 8)
 import { CardMatchingGame } from '../../features/games/components/runners/CardMatchingGame.js';
@@ -52,18 +70,8 @@ import { EverydayHelpersGame } from '../../features/games/components/runners/Eve
 
 import {
   ArrowLeft,
-  Search,
-  ShieldCheck,
-  History,
-  Clock,
-  Sparkles,
-  Info,
-  CheckCircle,
-  X,
-  RotateCcw,
-  Award,
-  Flame,
-  Dices,
+  ChevronDown,
+  ChevronUp,
   HelpCircle,
 } from 'lucide-react';
 
@@ -75,9 +83,8 @@ export const MindGames: React.FC = () => {
   const { preferences } = useAccessibility();
   const patientUid = getEffectivePatientId(currentUser);
 
-  // Navigation & Category Filtering
-  const [activeCategory, setActiveCategory] = useState<GameCategory | 'all' | 'history'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  // Curated Lobby State
+  const [showMoreActivities, setShowMoreActivities] = useState(false);
   const [allGames, setAllGames] = useState<GameItem[]>([]);
   const [history, setHistory] = useState<GameSessionRecord[]>([]);
 
@@ -89,6 +96,8 @@ export const MindGames: React.FC = () => {
   const [activeGame, setActiveGame] = useState<GameItem | null>(null);
   const [activeAdaptedParams, setActiveAdaptedParams] = useState<GameAdaptiveParameters | undefined>(undefined);
   const [pendingRunMetrics, setPendingRunMetrics] = useState<GameRunMetrics | undefined>(undefined);
+  const [pendingSessionFeedback, setPendingSessionFeedback] = useState<GamePatientFeedback | undefined>(undefined);
+  const [adaptiveAcknowledgment, setAdaptiveAcknowledgment] = useState<string | null>(null);
   const [activeHintsUsed, setActiveHintsUsed] = useState(0);
   const [pauseCount, setPauseCount] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -200,6 +209,8 @@ export const MindGames: React.FC = () => {
     setCurrentPacing(gameProfile.pacing);
     setActiveAdaptedParams(adapted);
     setPendingRunMetrics(undefined);
+    setPendingSessionFeedback(undefined);
+    setAdaptiveAcknowledgment(null);
     setActiveHintsUsed(0);
     setPauseCount(0);
     setElapsedSeconds(0);
@@ -210,10 +221,13 @@ export const MindGames: React.FC = () => {
     setActiveSessionId(`sess_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`);
   };
 
-  const handleRandomGame = () => {
-    const randomGame = GamesService.getRandomGame();
-    handleStartGame(randomGame);
-  };
+  const primaryGames = PRIMARY_PATIENT_GAME_IDS
+    .map((id) => allGames.find((g) => g.id === id))
+    .filter((g): g is GameItem => Boolean(g));
+
+  const secondaryGames = SECONDARY_PATIENT_GAME_IDS
+    .map((id) => allGames.find((g) => g.id === id))
+    .filter((g): g is GameItem => Boolean(g));
 
   const handlePacingChange = (pacing: GamePacing) => {
     setCurrentPacing(pacing);
@@ -249,6 +263,7 @@ export const MindGames: React.FC = () => {
         durationSeconds: elapsedSeconds,
         completed: false,
         completionStatus: 'incomplete',
+        patientFeedback: pendingSessionFeedback,
         hintsUsed: activeHintsUsed,
         pauseCount,
       });
@@ -257,8 +272,10 @@ export const MindGames: React.FC = () => {
     setActiveGame(null);
     setActiveAdaptedParams(undefined);
     setPendingRunMetrics(undefined);
+    setPendingSessionFeedback(undefined);
     setActiveHintsUsed(0);
     setPauseCount(0);
+    setIsPaused(false);
     setActiveSessionId(null);
     setElapsedSeconds(0);
   };
@@ -276,6 +293,7 @@ export const MindGames: React.FC = () => {
       setActiveAdaptedParams(nextParams);
     }
     setPendingRunMetrics(undefined);
+    setPendingSessionFeedback(undefined);
     setActiveHintsUsed(0);
     setPauseCount(0);
     setElapsedSeconds(0);
@@ -293,12 +311,24 @@ export const MindGames: React.FC = () => {
     setShowCelebration(true);
   };
 
+  const handleInRunnerFeedback = (fb: GamePatientFeedback) => {
+    setPendingSessionFeedback(fb);
+    if (fb === 'I need help') {
+      setActiveHintsUsed((h) => h + 1);
+    }
+    if (fb === 'I want a break' || fb === 'I need a break.') {
+      setPauseCount((c) => c + 1);
+      setIsPaused(true);
+    }
+  };
+
   const recordCompletedActiveGame = (feedback?: GamePatientFeedback) => {
     if (!activeGame) return null;
     const earnedXp = currentPacing === 'calm' ? 30 : currentPacing === 'agile' ? 50 : 40;
     const totalHints = Math.max(activeHintsUsed, pendingRunMetrics?.hintsUsed || 0);
+    const effectiveFeedback = feedback ?? pendingSessionFeedback;
 
-    GamesService.recordSession(patientUid, {
+    const savedRecord = GamesService.recordSession(patientUid, {
       id: activeSessionId || undefined,
       gameId: activeGame.id,
       gameTitle: activeGame.title,
@@ -310,7 +340,7 @@ export const MindGames: React.FC = () => {
       durationSeconds: elapsedSeconds,
       completed: true,
       completionStatus: 'completed',
-      patientFeedback: feedback,
+      patientFeedback: effectiveFeedback,
       hintsUsed: totalHints,
       pauseCount,
       score: pendingRunMetrics?.score,
@@ -326,9 +356,18 @@ export const MindGames: React.FC = () => {
         activeAdaptedParams?.mechanics?.appliedMechanicsSummary,
     });
 
+    const latestSaved = GamesService.getHistory(patientUid).find(
+      (s) => s.gameId === activeGame.id
+    );
+    if (latestSaved?.patientAcknowledgment) {
+      setAdaptiveAcknowledgment(latestSaved.patientAcknowledgment);
+    }
+    void savedRecord;
+
     setHistory(GamesService.getHistory(patientUid));
     setActiveSessionId(null);
     setPendingRunMetrics(undefined);
+    setPendingSessionFeedback(undefined);
     setActiveHintsUsed(0);
     setPauseCount(0);
 
@@ -351,33 +390,7 @@ export const MindGames: React.FC = () => {
     setActiveAdaptedParams(undefined);
   };
 
-  // Gamification metrics calculated strictly from real history
-  const totalXp = GamesService.calculateTotalXp(history);
-  const streak = GamesService.calculateStreak(history);
-  const dailyCount = GamesService.getDailyCount(history);
-  const badges = GamesService.getEarnedBadges(history);
-  const recentlyPlayed = GamesService.getRecentlyPlayed(patientUid, 3);
-
-  // Filtered games
-  const filteredGames = allGames.filter((g) => {
-    const matchesCategory = activeCategory === 'all' || g.category === activeCategory;
-    if (!matchesCategory) return false;
-
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    const localizedTitle = (t(`game.${g.id}.title`) || g.title).toLowerCase();
-    const localizedDesc = (t(`game.${g.id}.desc`) || g.description).toLowerCase();
-    const localizedCat = (t(`game.category.${g.category}`) || g.categoryLabel).toLowerCase();
-    return (
-      localizedTitle.includes(q) ||
-      localizedCat.includes(q) ||
-      localizedDesc.includes(q) ||
-      g.title.toLowerCase().includes(q) ||
-      g.categoryLabel.toLowerCase().includes(q) ||
-      g.description.toLowerCase().includes(q) ||
-      g.benefits.some((b) => b.toLowerCase().includes(q))
-    );
-  });
+  // Stage 4: Curated lobby lists use existing GAME_CATALOGUE metadata without duplicating definitions
 
   return (
     <div className="pb-28 pt-4 px-4 max-w-2xl mx-auto space-y-5 animate-fadeIn">
@@ -425,19 +438,42 @@ export const MindGames: React.FC = () => {
               setActiveHintsUsed((h) => h + 1);
               setShowHelpModal(true);
             }}
-            onFeedback={(fb) => {
-              if (fb === 'I need help') setActiveHintsUsed((h) => h + 1);
-              if (fb === 'I want a break') {
-                setPauseCount((c) => c + 1);
-                setIsPaused(true);
-              }
-            }}
+            onFeedback={handleInRunnerFeedback}
           />
 
+          {adaptiveAcknowledgment && !isPaused && (
+            <div
+              data-testid="adaptive-feedback-acknowledgment"
+              className="px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm font-semibold text-emerald-900 text-center"
+            >
+              {adaptiveAcknowledgment}
+            </div>
+          )}
+
+          {isPaused && (
+            <div
+              data-testid="game-paused-calm-card"
+              className="bg-white rounded-3xl p-6 border border-purple-200 shadow-soft-purple text-center space-y-4"
+            >
+              <p className="text-lg font-extrabold text-saksham-darkText">
+                Take a peaceful break
+              </p>
+              <p className="text-sm text-purple-900 font-medium">
+                Your game progress is safely saved. Resume whenever you feel ready.
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsPaused(false)}
+                className="px-6 py-3 min-h-[48px] rounded-2xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-sm transition cursor-pointer"
+              >
+                Resume Game
+              </button>
+            </div>
+          )}
+
           {/* Interactive Game Runner Selection */}
-          {!isPaused && (
-            <ErrorBoundary compact onReset={performExitGame}>
-            <div key={activeSessionId || activeGame.id} className="pt-1">
+          <ErrorBoundary compact onReset={performExitGame}>
+            <div key={activeSessionId || activeGame.id} className={isPaused ? 'hidden' : 'pt-1'}>
               {/* Existing 7 Game Runners */}
               {activeGame.id === 'game-matching' && (
                 <CardMatchingGame
@@ -654,8 +690,7 @@ export const MindGames: React.FC = () => {
                 />
               )}
             </div>
-            </ErrorBoundary>
-          )}
+          </ErrorBoundary>
 
           {/* Gentle Completion Modal */}
           {showCelebration && (
@@ -713,133 +748,33 @@ export const MindGames: React.FC = () => {
           )}
         </div>
       ) : (
-        /* Catalogue & History View */
-        <div className="space-y-5 animate-fadeIn">
-          {/* Phase 3.20 Dignified Welcoming Header */}
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center space-x-3.5">
-              <button
-                type="button"
-                onClick={() => navigate('/patient')}
-                className="p-3 rounded-2xl bg-white border border-purple-200 text-purple-700 hover:bg-purple-50 transition shadow-xs cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-purple-400"
-                aria-label="Back to Patient Home"
+        /* Curated Calm Patient Lobby */
+        <div className="space-y-6 animate-fadeIn">
+          {/* Dignified Welcoming Header */}
+          <div className="flex items-center space-x-3.5">
+            <button
+              type="button"
+              onClick={() => navigate('/patient')}
+              className="p-3 rounded-2xl bg-white border border-purple-200 text-purple-700 hover:bg-purple-50 transition shadow-xs cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-purple-400"
+              aria-label="Back to Patient Home"
+            >
+              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+            </button>
+            <div>
+              <h1
+                className="text-2xl sm:text-3xl font-black text-saksham-darkText tracking-tight leading-none"
+                aria-label="Mind Games"
               >
-                <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-              </button>
-              <div>
-                <h1
-                  className="text-2xl sm:text-3xl font-black text-saksham-darkText tracking-tight leading-none"
-                  aria-label="Mind Games"
-                >
-                  {t('games.lets_play') || "Let's play"}
-                </h1>
-                <p className="text-xs sm:text-sm text-purple-900 font-medium mt-1">
-                  {t('games.lets_play_subtitle') || "Take your time. Choose something you enjoy."}
-                </p>
-                <span className="sr-only">
-                  {t('games.subtitle')}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              {/* Contextual Reorientation / Help Action */}
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(true)}
-                className="px-3.5 py-2 min-h-[44px] rounded-2xl bg-lavender-50 hover:bg-lavender-100 text-purple-900 font-bold text-xs flex items-center space-x-1.5 border border-purple-200 shadow-2xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400"
-                aria-label="Help and orientation"
-                title="Need help finding your way?"
-              >
-                <HelpCircle className="w-4 h-4 text-purple-700" aria-hidden="true" />
-                <span>{t('games.help_button') || 'Help'}</span>
-              </button>
-
-              {/* Random Game Surprise Action */}
-              <button
-                type="button"
-                onClick={handleRandomGame}
-                className="px-3.5 py-2 min-h-[44px] rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400"
-                title={t('games.random_game')}
-                aria-label={t('games.random_game')}
-              >
-                <Dices className="w-4 h-4" aria-hidden="true" />
-                <span className="hidden sm:inline">{t('games.random_game')}</span>
-              </button>
-
-              <div className="flex items-center space-x-1 text-xs font-bold text-purple-700 bg-white px-3 py-2 rounded-2xl border border-purple-200 shadow-2xs">
-                <Sparkles className="w-3.5 h-3.5 text-yellow-500" aria-hidden="true" />
-                <span>{t('games.activities_count').replace('{count}', String(allGames.length))}</span>
-              </div>
+                {t('games.lets_play') || "Let's play"}
+              </h1>
+              <p className="text-xs sm:text-sm text-purple-900 font-medium mt-1">
+                {t('games.lets_play_subtitle') || 'Take your time. Choose something you enjoy.'}
+              </p>
+              <span className="sr-only">{t('games.subtitle')}</span>
             </div>
           </div>
 
-          {/* Cognitive Wellness Safeguard Banner */}
-          <div className="bg-white p-3.5 rounded-2xl border border-purple-100 shadow-2xs">
-            <div className="flex items-start space-x-2.5 text-xs text-purple-900">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="leading-relaxed text-[11px] text-gray-700">
-                <span className="font-bold text-purple-900">{t('games.wellness_space_title') || 'Cognitive Wellness Safe Space:'}</span>{' '}
-                {t('games.wellness_space_desc') || 'Activities are designed for relaxation and memory engagement. Performance is never a medical test, IQ score, or diagnostic evaluation.'}
-              </div>
-            </div>
-          </div>
-
-          {/* Gamification Progress HUD (Streak & XP) */}
-          <div className="bg-gradient-to-r from-purple-800 via-purple-700 to-indigo-800 rounded-3xl p-5 text-white shadow-soft-purple space-y-3 relative overflow-hidden">
-            <div className="absolute -right-6 -bottom-6 w-32 h-32 bg-white/10 rounded-full blur-xl pointer-events-none" />
-
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-lavender-200 uppercase tracking-wider flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-amber-300" aria-hidden="true" />
-                <span>{t('games.daily_practice_summary')}</span>
-              </span>
-
-              <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-bold text-amber-300 border border-white/20 flex items-center gap-1">
-                <Flame className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                <span>{t('games.streak_days').replace('{count}', String(streak))}</span>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1 text-center">
-              <div className="bg-white/10 rounded-2xl p-3 border border-white/15 flex flex-col items-center justify-center min-w-0">
-                <span className="text-lg sm:text-xl font-black block leading-tight">{totalXp}</span>
-                <span className="text-[11px] text-lavender-200 font-semibold mt-0.5 block">{t('games.xp_earned')}</span>
-              </div>
-
-              <div className="bg-white/10 rounded-2xl p-3 border border-white/15 flex flex-col items-center justify-center min-w-0">
-                <span className="text-lg sm:text-xl font-black block leading-tight">{dailyCount} / 3</span>
-                <span className="text-[11px] text-lavender-200 font-semibold mt-0.5 block">{t('games.todays_goal')}</span>
-              </div>
-
-              <div className="col-span-2 sm:col-span-1 bg-white/10 rounded-2xl p-3 border border-white/15 flex flex-col items-center justify-center min-w-0">
-                <span className="text-base sm:text-xl font-black block leading-tight capitalize break-words">
-                  {t(`games.pacing_${currentPacing}`) !== `games.pacing_${currentPacing}`
-                    ? t(`games.pacing_${currentPacing}`)
-                    : currentPacing}
-                </span>
-                <span className="text-[11px] text-lavender-200 font-semibold mt-0.5 block">{t('games.active_pacing')}</span>
-              </div>
-            </div>
-
-            {/* Badges strip */}
-            {badges.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {badges.map((b) => (
-                  <span
-                    key={b.id}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold border border-white/20"
-                    title={b.description}
-                  >
-                    <span>{b.icon}</span>
-                    <span>{b.title}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Screen-reader accessible pacing switches & announcements preserved */}
+          {/* Screen-reader accessible pacing announcements preserved */}
           <div className="sr-only">
             {(['calm', 'balanced', 'agile'] as GamePacing[]).map((p) => {
               const pacingLabel =
@@ -860,104 +795,58 @@ export const MindGames: React.FC = () => {
               );
             })}
           </div>
-          <div className="sr-only" aria-live="polite">
-            {currentPacing === 'calm' && (t('games.pacing_calm_desc') !== 'games.pacing_calm_desc' ? t('games.pacing_calm_desc') : 'Calm mode: Slower pace, shorter sequences, more time to respond, and gentle hints.')}
-            {currentPacing === 'balanced' && (t('games.pacing_balanced_desc') !== 'games.pacing_balanced_desc' ? t('games.pacing_balanced_desc') : 'Balanced mode: Standard pace, moderate sequences, and comfortable response times.')}
-            {currentPacing === 'agile' && (t('games.pacing_agile_desc') !== 'games.pacing_agile_desc' ? t('games.pacing_agile_desc') : 'Agile mode: Faster pace, longer sequences, and more lively target catches.')}
+
+          {/* Primary 7 Curated Games */}
+          <div
+            data-testid="primary-games-grid"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+          >
+            {primaryGames.map((game) => {
+              const perGameProfile = AdaptiveDifficultyService.getGameProfile(patientUid, game.id);
+              const completedCount = history.filter((h) => h.gameId === game.id && h.completed).length;
+              return (
+                <GameCard
+                  key={game.id}
+                  game={game}
+                  adaptiveLevel={perGameProfile.currentDifficulty}
+                  completedSessionsCount={completedCount}
+                  onPlay={handleStartGame}
+                />
+              );
+            })}
           </div>
 
-          {/* Recently Played Section (if any) */}
-          {recentlyPlayed.length > 0 && activeCategory !== 'history' && !searchQuery && (
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider px-1">
-                {t('games.recently_played') || 'Recently Played Activities'}
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {recentlyPlayed.map((g) => {
-                  const localizedTitle =
-                    t(`game.${g.id}.title`) !== `game.${g.id}.title` ? t(`game.${g.id}.title`) : g.title;
-                  return (
-                  <div
-                    key={g.id}
-                    onClick={() => handleStartGame(g)}
-                    className="p-3 bg-white hover:bg-purple-50/60 rounded-2xl border border-purple-100 shadow-2xs transition cursor-pointer flex items-center justify-between gap-2"
-                  >
-                    <div className="space-y-0.5 min-w-0">
-                      <h4 className="text-xs font-bold text-saksham-darkText truncate">{t('games.recent') || 'Recent'}: {localizedTitle}</h4>
-                      <span className="text-[10px] text-gray-400 capitalize">{t(`game.category.${g.category}`) || g.categoryLabel}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="p-1.5 rounded-xl bg-purple-50 text-purple-700 hover:bg-purple-100 shrink-0"
-                      aria-label={t('games.play_again_aria', { title: localizedTitle })}
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Phase 3.20: Browse Existing Games ("Choose another game") */}
-          <div className="space-y-4 pt-1">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg sm:text-xl font-extrabold text-saksham-darkText flex items-center gap-2">
-                <span>{t('games.choose_another_game') || 'Choose another game'}</span>
-              </h2>
-
-              {/* Simple toggle for participation history */}
+          {/* Collapsible Explore More Activities Section (7 Secondary Games) */}
+          {secondaryGames.length > 0 && (
+            <div className="space-y-4 pt-2">
               <button
                 type="button"
-                onClick={() => setActiveCategory(activeCategory === 'history' ? 'all' : 'history')}
-                className="text-xs font-bold text-purple-700 hover:text-purple-900 underline flex items-center gap-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-300 rounded-lg p-1"
-                aria-label={activeCategory === 'history' ? t('games.all_activities') : t('games.past_activities', { count: history.length })}
+                data-testid="explore-more-activities-toggle"
+                aria-expanded={showMoreActivities}
+                onClick={() => setShowMoreActivities((prev) => !prev)}
+                className="w-full py-3.5 px-5 min-h-[48px] rounded-2xl bg-white hover:bg-lavender-50 border border-purple-200 text-purple-900 font-bold text-sm flex items-center justify-between transition shadow-2xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400"
               >
-                <History className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{activeCategory === 'history' ? t('games.all_activities') : t('games.past_activities', { count: history.length })}</span>
-              </button>
-            </div>
-
-            {/* Category Filter Tabs */}
-            <GameCategoryFilter
-              activeCategory={activeCategory}
-              onSelectCategory={(cat) => setActiveCategory(cat)}
-              historyCount={history.length}
-            />
-
-            {/* Search Bar (When not viewing history) */}
-            {activeCategory !== 'history' && (
-              <div className="relative">
-                <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t('games.search_placeholder')}
-                  className="w-full pl-10 pr-10 py-3 bg-white rounded-2xl border border-purple-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-purple-300 shadow-inner"
-                  aria-label={t('games.search_aria')}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
-                    aria-label={t('games.clear_search_aria')}
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                <span>Explore More Activities</span>
+                {showMoreActivities ? (
+                  <ChevronUp className="w-5 h-5 text-purple-700" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-5 h-5 text-purple-700" aria-hidden="true" />
                 )}
-              </div>
-            )}
+              </button>
 
-            {/* Games Catalogue Cards */}
-            {activeCategory !== 'history' ? (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {filteredGames.map((game) => {
-                    const perGameProfile = AdaptiveDifficultyService.getGameProfile(patientUid, game.id);
-                    const completedCount = history.filter((h) => h.gameId === game.id && h.completed).length;
+              {showMoreActivities && (
+                <div
+                  data-testid="secondary-games-grid"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-4 animate-fadeIn"
+                >
+                  {secondaryGames.map((game) => {
+                    const perGameProfile = AdaptiveDifficultyService.getGameProfile(
+                      patientUid,
+                      game.id
+                    );
+                    const completedCount = history.filter(
+                      (h) => h.gameId === game.id && h.completed
+                    ).length;
                     return (
                       <GameCard
                         key={game.id}
@@ -969,132 +858,9 @@ export const MindGames: React.FC = () => {
                     );
                   })}
                 </div>
-
-                {filteredGames.length === 0 && (
-                  <div className="text-center py-12 bg-white rounded-3xl border border-dashed border-purple-200 p-6 space-y-3">
-                    <Info className="w-10 h-10 text-purple-400 mx-auto" aria-hidden="true" />
-                    <p className="text-sm font-bold text-gray-700">
-                      {t('games.no_match', { query: searchQuery })}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setActiveCategory('all');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-purple-50 text-purple-700 text-xs font-bold hover:bg-purple-100 transition cursor-pointer"
-                    >
-                      {t('games.view_all_activities')}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* Participation History View */
-              <div className="bg-white rounded-3xl p-5 border border-purple-200 shadow-soft-purple space-y-4">
-                <div className="flex items-center justify-between border-b border-purple-100 pb-3">
-                  <div className="flex items-center space-x-2 text-purple-950 font-bold text-sm">
-                    <History className="w-4 h-4 text-purple-600" aria-hidden="true" />
-                    <span>{t('games.history_heading')}</span>
-                  </div>
-                  <span className="text-xs text-gray-500">
-                    {t('games.history_count', { count: history.length })}
-                  </span>
-                </div>
-
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  {t('games.history_subtitle')}
-                </p>
-
-                <div className="space-y-2.5">
-                  {history.map((record) => (
-                    <div
-                      key={record.id}
-                      className="p-3.5 bg-lavender-50/60 rounded-2xl border border-purple-100 flex items-center justify-between"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center space-x-2">
-                          <h4 className="text-xs sm:text-sm font-bold text-saksham-darkText">
-                            {t(`game.${record.gameId}.title`) !== `game.${record.gameId}.title`
-                              ? t(`game.${record.gameId}.title`)
-                              : record.gameTitle}
-                          </h4>
-                          {record.completed ? (
-                            <span className="inline-flex items-center text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                              <CheckCircle className="w-3 h-3 mr-0.5" aria-hidden="true" />
-                              {t('games.completed_badge')}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
-                              {t('games.paused_badge') !== 'games.paused_badge'
-                                ? t('games.paused_badge')
-                                : 'Paused gently'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-gray-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span>{record.date} • {record.completedAt}</span>
-                          <span>•</span>
-                          <span>
-                            {t('games.level_label')}{' '}
-                            {t(`games.difficulty_${(record.difficulty || 'gentle').toLowerCase()}`) !==
-                            `games.difficulty_${(record.difficulty || 'gentle').toLowerCase()}`
-                              ? t(`games.difficulty_${(record.difficulty || 'gentle').toLowerCase()}`)
-                              : record.difficulty}
-                          </span>
-                          {typeof record.score === 'number' && (
-                            <>
-                              <span>•</span>
-                              <span className="text-emerald-700 font-semibold">{record.score}/100</span>
-                            </>
-                          )}
-                          {typeof record.hintsUsed === 'number' && record.hintsUsed > 0 && (
-                            <>
-                              <span>•</span>
-                              <span className="text-amber-700 font-semibold">{record.hintsUsed} clues</span>
-                            </>
-                          )}
-                          {record.earnedXp && (
-                            <>
-                              <span>•</span>
-                              <span className="text-purple-700 font-bold">+{record.earnedXp} XP</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        {record.patientFeedback && (
-                          <span className="inline-block px-2.5 py-1 rounded-xl bg-white border border-purple-200 text-xs font-bold text-purple-800 shadow-2xs">
-                            {record.patientFeedback === 'Loved it' && `❤️ ${t('games.fb_loved_label')}`}
-                            {record.patientFeedback === 'Relaxing' && `🌿 ${t('games.fb_relaxing_label')}`}
-                            {record.patientFeedback === 'Just right' && `👍 ${t('games.fb_just_right_label')}`}
-                            {record.patientFeedback === 'A bit tricky' && `🤔 ${t('games.fb_tricky_label')}`}
-                            {record.patientFeedback === 'Too easy' && `✨ ${t('games.fb_too_easy')}`}
-                            {record.patientFeedback === 'Too difficult' && `🌱 ${t('games.fb_too_difficult')}`}
-                            {record.patientFeedback === 'I enjoyed this' && `😊 ${t('games.fb_enjoyed')}`}
-                            {record.patientFeedback === "I don't like this" && `💭 ${t('games.fb_dislike')}`}
-                            {record.patientFeedback === 'I need help' && `🤝 ${t('games.fb_need_help')}`}
-                            {record.patientFeedback === 'I want a break' && `☕ ${t('games.fb_want_break')}`}
-                          </span>
-                        )}
-                        <div className="text-[10px] text-gray-400 mt-0.5 flex items-center justify-end space-x-1">
-                          <Clock className="w-3 h-3" aria-hidden="true" />
-                          <span>{Math.round(record.durationSeconds / 60)} {t('games.minutes_short')}</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-
-                  {history.length === 0 && (
-                    <div className="text-center py-8 text-xs text-gray-500">
-                      {t('games.history_empty')}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
