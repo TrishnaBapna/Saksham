@@ -1217,15 +1217,23 @@ export class AdaptiveDifficultyService {
         : meta.tier;
 
     // Gentle contextual nudge from recent accuracy on this specific game (stay within difficulty bounds)
-    if (rollingHistory && rollingHistory.length > 0) {
+    // Never undo an active caregiver override or an explicit patient challenge/step-up on the latest round.
+    if (!profile.isManualOverride && rollingHistory && rollingHistory.length > 0) {
       const sameGameCompleted = rollingHistory
         .filter((s) => s.gameId === gameId && s.completed && typeof s.accuracy === 'number')
         .slice(0, 3);
-      if (sameGameCompleted.length >= 2) {
+      const latest = sameGameCompleted[0];
+      const latestRequestedChallenge = latest
+        ? this.parseFeedbackSignals(latest.patientFeedback).wantsChallenge ||
+          latest.difficultyAdjustment === 'increased'
+        : false;
+      const struggleAvgThreshold = gameId === 'game-matching' ? 0.45 : 0.65;
+
+      if (sameGameCompleted.length >= 2 && !latestRequestedChallenge) {
         const avgAcc =
           sameGameCompleted.reduce((sum, s) => sum + (s.accuracy || 0), 0) /
           sameGameCompleted.length;
-        if (avgAcc < 0.65 && tier > 0) {
+        if (avgAcc < struggleAvgThreshold && tier > 0) {
           tier = Math.max(0, tier - 1);
         }
       }
@@ -1568,13 +1576,23 @@ export class AdaptiveDifficultyService {
       patientAcknowledgment = 'Take all the time you need. Your comfortable pace is saved.';
     } else {
       // 3. Completed session evaluation
+      // Blind pair-matching naturally involves 2-3 discovery flips; normalize discovery vs genuine struggle for game-matching only.
+      const isCardMatchingDiscoveryRound =
+        gameId === 'game-matching' &&
+        mistakesCount <= 3 &&
+        (normalizedAccuracy === undefined || normalizedAccuracy >= 0.45);
       const accuracyMeetsComfort =
-        normalizedAccuracy === undefined || normalizedAccuracy >= config.comfortAccuracyMin;
-      const mistakesWithinComfort = mistakesCount <= config.maxComfortMistakes;
+        normalizedAccuracy === undefined ||
+        normalizedAccuracy >= config.comfortAccuracyMin ||
+        isCardMatchingDiscoveryRound;
+      const mistakesWithinComfort =
+        mistakesCount <= config.maxComfortMistakes || isCardMatchingDiscoveryRound;
       const frequentHintsUsed = hintsUsed > config.maxComfortHints;
       const explicitStruggleSignals =
-        (normalizedAccuracy !== undefined && normalizedAccuracy < config.struggleAccuracyMax) ||
-        mistakesCount >= config.struggleMistakesMin;
+        gameId === 'game-matching'
+          ? (normalizedAccuracy !== undefined && normalizedAccuracy < 0.45) || mistakesCount >= 4
+          : (normalizedAccuracy !== undefined && normalizedAccuracy < config.struggleAccuracyMax) ||
+            mistakesCount >= config.struggleMistakesMin;
 
       if (explicitStruggleSignals) {
         nextStruggleCount += 1;
@@ -1635,12 +1653,19 @@ export class AdaptiveDifficultyService {
           const recentGameSessions = rollingHistory
             .filter((s) => s.gameId === gameId && s.id !== sessionId)
             .slice(0, 3);
-          const hasRecentStruggle = recentGameSessions.some(
-            (s) =>
-              s.completed &&
-              ((typeof s.accuracy === 'number' && s.accuracy < config.struggleAccuracyMax) ||
-                (typeof s.mistakesCount === 'number' && s.mistakesCount >= config.struggleMistakesMin))
-          );
+          const hasRecentStruggle = recentGameSessions.some((s) => {
+            if (!s.completed) return false;
+            if (gameId === 'game-matching') {
+              return (
+                (typeof s.accuracy === 'number' && s.accuracy < 0.45) ||
+                (typeof s.mistakesCount === 'number' && s.mistakesCount >= 4)
+              );
+            }
+            return (
+              (typeof s.accuracy === 'number' && s.accuracy < config.struggleAccuracyMax) ||
+              (typeof s.mistakesCount === 'number' && s.mistakesCount >= config.struggleMistakesMin)
+            );
+          });
 
           if (
             nextComfortableCount >= config.sessionsToIncrease &&
@@ -1667,7 +1692,7 @@ export class AdaptiveDifficultyService {
           } else {
             // Modest within-level tier refinement so the very next round responds meaningfully without abrupt jumps
             if (current.currentDifficulty === 'Gentle') {
-              nextTier = wantsChallenge ? 2 : 1;
+              nextTier = wantsChallenge ? Math.max(nextTier, 2) : Math.max(nextTier, 1);
               if (wantsChallenge && (normalizedAccuracy === undefined || normalizedAccuracy >= 0.85)) {
                 nextAssistiveHints = false;
               }
@@ -1675,7 +1700,7 @@ export class AdaptiveDifficultyService {
               current.currentDifficulty === 'Moderate' &&
               (nextComfortableCount >= 2 || wantsChallenge)
             ) {
-              nextTier = 3;
+              nextTier = Math.max(nextTier, 3);
             }
             rationale = wantsChallenge
               ? `Comfortable session recorded (${nextComfortableCount}/${config.sessionsToIncrease} toward gradual progression). Applied modest next-round challenge increase at ${current.currentDifficulty} (tier ${nextTier}).`

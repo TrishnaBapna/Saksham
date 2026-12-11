@@ -10,6 +10,7 @@ interface EverydayHelpersGameProps {
   adaptiveParams?: GameAdaptiveParameters;
   onComplete: (metrics?: GameRunMetrics) => void;
   onRequestHint?: () => void;
+  hintSignal?: number;
 }
 
 interface HelperNeedPair {
@@ -32,8 +33,10 @@ export const EverydayHelpersGame: React.FC<EverydayHelpersGameProps> = ({
   adaptiveParams,
   onComplete,
   onRequestHint,
+  hintSignal,
 }) => {
   const preferences = useOptionalAccessibility()?.preferences;
+  const lastHintSignalRef = useRef(0);
   const resolved = resolveAdaptiveGameplay(difficulty, adaptiveParams, preferences);
 
   const [pairedIds, setPairedIds] = useState<string[]>([]);
@@ -139,6 +142,13 @@ export const EverydayHelpersGame: React.FC<EverydayHelpersGameProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (typeof hintSignal === 'number' && hintSignal > lastHintSignalRef.current) {
+      lastHintSignalRef.current = hintSignal;
+      handleHint();
+    }
+  }, [hintSignal]);
+
   return (
     <div className="bg-white rounded-3xl p-6 border border-purple-200 shadow-soft-purple space-y-5 text-center">
       <div className="border-b border-purple-100 pb-3 flex items-center justify-between gap-2 flex-wrap text-xs font-semibold text-purple-900">
@@ -222,15 +232,17 @@ export const EverydayHelpersGame: React.FC<EverydayHelpersGameProps> = ({
         })}
       </div>
 
-      <button
-        type="button"
-        onClick={handleHint}
-        disabled={completed}
-        className="px-4 py-2 min-h-[44px] rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-      >
-        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-        <span>Gentle Functional Clue</span>
-      </button>
+      {hintSignal === undefined && (
+        <button
+          type="button"
+          onClick={handleHint}
+          disabled={completed}
+          className="px-4 py-2 min-h-[44px] rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+          <span>Gentle Functional Clue</span>
+        </button>
+      )}
     </div>
   );
 };

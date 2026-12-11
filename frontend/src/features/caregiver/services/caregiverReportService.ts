@@ -198,11 +198,11 @@ export class CaregiverReportService {
     return {
       patientId,
       patientName,
-      generatedAt: new Date().toLocaleDateString('en-IN', {
+      generatedAt: new Intl.DateTimeFormat(undefined, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
-      }),
+      }).format(new Date()),
       periodLabel: 'Past 7 Days (Weekly Summary)',
       routineAdherence: {
         totalScheduled,

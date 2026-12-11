@@ -19,6 +19,7 @@ interface CardMatchingGameProps {
   adaptiveParams?: GameAdaptiveParameters;
   onComplete: (metrics?: GameRunMetrics) => void;
   onRequestHint?: () => void;
+  hintSignal?: number;
 }
 
 const CARD_SYMBOL_NAMES: Record<string, Record<string, string>> = {
@@ -64,8 +65,10 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
   adaptiveParams,
   onComplete,
   onRequestHint,
+  hintSignal,
 }) => {
   const { t, language } = useLanguage();
+  const lastHintSignalRef = useRef(0);
   const preferences = useOptionalAccessibility()?.preferences;
   const resolvedGameplay = resolveAdaptiveGameplay(difficulty, adaptiveParams, preferences);
   const usesSimilarSymbols = resolvedGameplay.mechanics.distractorSimilarity === 'similar';
@@ -80,6 +83,7 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [matchCount, setMatchCount] = useState(0);
   const [hintedIndices, setHintedIndices] = useState<number[]>([]);
+  const [softRetryMessage, setSoftRetryMessage] = useState<string | null>(null);
   const mistakesRef = useRef(0);
   const consecutiveMissesRef = useRef(0);
   const hintsRef = useRef(0);
@@ -142,6 +146,7 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
     setIsPreviewing(false);
     setMatchCount(0);
     setHintedIndices([]);
+    setSoftRetryMessage(null);
     mistakesRef.current = 0;
     consecutiveMissesRef.current = 0;
     hintsRef.current = 0;
@@ -159,7 +164,6 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
   const handlePreviewCards = () => {
     if (!previewAllowed || isChecking || isPreviewing || matchCount === totalPairs) return;
     if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
-    hintsRef.current += 1;
     setIsPreviewing(true);
     setCards((prev) => prev.map((c) => (c.isMatched ? c : { ...c, isFlipped: true })));
     previewTimerRef.current = setTimeout(() => {
@@ -191,6 +195,13 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (typeof hintSignal === 'number' && hintSignal > lastHintSignalRef.current) {
+      lastHintSignalRef.current = hintSignal;
+      handleRequestHint();
+    }
+  }, [hintSignal]);
+
   const triggerAutoSoftHint = (deckSnapshot: CardItem[]) => {
     const nameCount: Record<string, number[]> = {};
     deckSnapshot.forEach((c, idx) => {
@@ -201,7 +212,9 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
     });
     const pairIndices = Object.values(nameCount).find((indices) => indices.length >= 2);
     if (pairIndices) {
-      setHintedIndices([pairIndices[0], pairIndices[1]]);
+      // Gentle guided retry: spotlight one starting card without revealing the whole answer or counting as an explicit hint
+      setHintedIndices([pairIndices[0]]);
+      setSoftRetryMessage("That's okay. Let's try together. Try starting with the glowing card.");
       setTimeout(() => setHintedIndices([]), 2500);
     }
   };
@@ -230,6 +243,7 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
 
       if (firstCard.name === secondCard.name) {
         consecutiveMissesRef.current = 0;
+        setSoftRetryMessage(null);
         // Match found!
         setTimeout(() => {
           const matchedDeck = [...cards];
@@ -265,10 +279,7 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
           setCards(resetDeck);
           setSelectedCards([]);
           setIsChecking(false);
-          if (
-            resolvedGameplay.mechanics.clueLevel === 'automatic' &&
-            consecutiveMissesRef.current >= 2
-          ) {
+          if (consecutiveMissesRef.current >= 2) {
             consecutiveMissesRef.current = 0;
             triggerAutoSoftHint(resetDeck);
           }
@@ -321,6 +332,18 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
         </div>
       )}
 
+      {softRetryMessage && (
+        <div
+          data-testid="card-matching-soft-retry"
+          role="status"
+          aria-live="polite"
+          className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-950 flex items-center justify-center gap-2 text-center animate-fadeIn"
+        >
+          <Sparkles className="w-4 h-4 text-amber-600 flex-shrink-0" />
+          <span>{softRetryMessage}</span>
+        </div>
+      )}
+
       {/* Cards Grid */}
       <div
         className={`grid gap-3 sm:gap-4 ${
@@ -366,23 +389,25 @@ export const CardMatchingGame: React.FC<CardMatchingGameProps> = ({
         })}
       </div>
 
-      {/* Asha Gentle Hint Action */}
-      <div className="flex justify-center pt-2">
-        <button
-          type="button"
-          onClick={handleRequestHint}
-          disabled={isChecking || matchCount === totalPairs || hintedIndices.length > 0}
-          className={`px-4 py-2.5 min-h-[44px] rounded-2xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs ${
-            hintedIndices.length > 0
-              ? 'bg-amber-100 text-amber-900 border border-amber-300 ring-2 ring-amber-200'
-              : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200'
-          }`}
-          aria-label={t('games.asha_hint') || "Asha's Gentle Hint"}
-        >
-          <Sparkles className="w-4 h-4 text-amber-600" />
-          <span>{hintedIndices.length > 0 ? (t('games.asha_highlighting') || "Asha is softly highlighting a pair...") : (t('games.asha_hint') || "Asha's Gentle Hint")}</span>
-        </button>
-      </div>
+      {/* Asha Gentle Hint Action (hidden when AshaGameCompanion provides unified Hint) */}
+      {hintSignal === undefined && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={handleRequestHint}
+            disabled={isChecking || matchCount === totalPairs || hintedIndices.length > 0}
+            className={`px-4 py-2.5 min-h-[44px] rounded-2xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs ${
+              hintedIndices.length > 0
+                ? 'bg-amber-100 text-amber-900 border border-amber-300 ring-2 ring-amber-200'
+                : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200'
+            }`}
+            aria-label={t('games.asha_hint') || "Asha's Gentle Hint"}
+          >
+            <Sparkles className="w-4 h-4 text-amber-600" />
+            <span>{hintedIndices.length > 0 ? (t('games.asha_highlighting') || "Asha is softly highlighting a pair...") : (t('games.asha_hint') || "Asha's Gentle Hint")}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

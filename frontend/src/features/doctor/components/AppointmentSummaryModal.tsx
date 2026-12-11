@@ -105,10 +105,10 @@ export const AppointmentSummaryModal: React.FC<AppointmentSummaryModalProps> = (
     return {
       startDate: start.toISOString().substring(0, 10),
       endDate: end.toISOString().substring(0, 10),
-      label: `Past ${periodDays} Days (${start.toLocaleDateString('en-IN', {
+      label: `Past ${periodDays} Days (${new Intl.DateTimeFormat(undefined, {
         month: 'short',
         day: 'numeric',
-      })} - ${end.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })})`,
+      }).format(start)} - ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(end)})`,
     };
   }, [periodDays]);
 

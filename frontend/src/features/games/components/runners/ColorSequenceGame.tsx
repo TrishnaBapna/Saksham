@@ -15,6 +15,7 @@ interface ColorSequenceGameProps {
   variant?: 'color_pads' | 'melody_bells';
   onComplete: (metrics?: GameRunMetrics) => void;
   onRequestHint?: () => void;
+  hintSignal?: number;
 }
 
 interface Pad {
@@ -39,8 +40,10 @@ export const ColorSequenceGame: React.FC<ColorSequenceGameProps> = ({
   variant = 'color_pads',
   onComplete,
   onRequestHint,
+  hintSignal,
 }) => {
   const { t, language } = useLanguage();
+  const lastHintSignalRef = useRef(0);
   const preferences = useOptionalAccessibility()?.preferences;
   const resolved = resolveAdaptiveGameplay(difficulty, adaptiveParams, preferences);
 
@@ -278,6 +281,13 @@ export const ColorSequenceGame: React.FC<ColorSequenceGameProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (typeof hintSignal === 'number' && hintSignal > lastHintSignalRef.current) {
+      lastHintSignalRef.current = hintSignal;
+      handleHint();
+    }
+  }, [hintSignal]);
+
   const displayStatus =
     statusOverride ||
     (gameState === 'userTurn'
@@ -349,14 +359,16 @@ export const ColorSequenceGame: React.FC<ColorSequenceGameProps> = ({
           <span>{t('games_runner.color_replay')}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={handleHint}
-          className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200 transition flex items-center space-x-1 min-h-[44px]"
-        >
-          <HelpCircle className="w-3.5 h-3.5" />
-          <span>{t('games_runner.need_hint')}</span>
-        </button>
+        {hintSignal === undefined && (
+          <button
+            type="button"
+            onClick={handleHint}
+            className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200 transition flex items-center space-x-1 min-h-[44px]"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span>{t('games_runner.need_hint')}</span>
+          </button>
+        )}
 
         <button
           type="button"

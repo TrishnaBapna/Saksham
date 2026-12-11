@@ -11,6 +11,11 @@ import {
 } from '../../../types/index.js';
 import { db, isFirebaseConfigured } from '../../../services/firebase.js';
 import {
+  getCalendarDaysDifference,
+  getDeviceLocalCalendarDate,
+  getPreviousCalendarDate,
+} from '../../../utils/dateUtils.js';
+import {
   collection,
   doc,
   getDocs,
@@ -406,8 +411,8 @@ export class GamesService {
     const uniqueDates = Array.from(new Set(completed.map((h) => h.date))).sort().reverse();
     if (uniqueDates.length === 0) return 0;
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const yesterdayStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    const todayStr = getDeviceLocalCalendarDate();
+    const yesterdayStr = getPreviousCalendarDate(todayStr, 1);
 
     // If no session today or yesterday, streak is broken
     if (uniqueDates[0] !== todayStr && uniqueDates[0] !== yesterdayStr) {
@@ -415,14 +420,13 @@ export class GamesService {
     }
 
     let streak = 0;
-    let expectedDate = new Date(uniqueDates[0]);
+    let expectedDateStr = uniqueDates[0];
 
     for (const dStr of uniqueDates) {
-      const actualDate = new Date(dStr);
-      const diffDays = Math.round((expectedDate.getTime() - actualDate.getTime()) / 86400000);
+      const diffDays = getCalendarDaysDifference(expectedDateStr, dStr);
       if (diffDays === 0) {
         streak++;
-        expectedDate = new Date(actualDate.getTime() - 86400000);
+        expectedDateStr = getPreviousCalendarDate(dStr, 1);
       } else {
         break;
       }
@@ -438,7 +442,7 @@ export class GamesService {
   }
 
   public static getDailyCount(history: GameSessionRecord[], dateStr?: string): number {
-    const target = dateStr || new Date().toISOString().split('T')[0];
+    const target = dateStr || getDeviceLocalCalendarDate();
     return history.filter((h) => h.completed && h.date === target).length;
   }
 
@@ -547,8 +551,9 @@ export class GamesService {
     }
 
     if (isDemoModeEnabled(effectiveId)) {
-      const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-      const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0];
+      const todayLocal = getDeviceLocalCalendarDate();
+      const yesterday = getPreviousCalendarDate(todayLocal, 1);
+      const twoDaysAgo = getPreviousCalendarDate(todayLocal, 2);
 
       return [
         {

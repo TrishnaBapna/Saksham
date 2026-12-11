@@ -18,6 +18,8 @@ interface DailySequenceGameProps {
   difficulty: GameDifficulty;
   adaptiveParams?: GameAdaptiveParameters;
   onComplete: (metrics?: GameRunMetrics) => void;
+  onRequestHint?: () => void;
+  hintSignal?: number;
 }
 
 const ALL_ROUTINE_STEPS: SequenceItem[] = [
@@ -61,9 +63,12 @@ const ALL_ROUTINE_STEPS: SequenceItem[] = [
 export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
   difficulty,
   adaptiveParams,
-  onComplete
+  onComplete,
+  onRequestHint,
+  hintSignal,
 }) => {
   const { t, language } = useLanguage();
+  const lastHintSignalRef = useRef(0);
   const preferences = useOptionalAccessibility()?.preferences;
   const resolvedGameplay = resolveAdaptiveGameplay(difficulty, adaptiveParams, preferences);
   const showTimelineDefault = resolvedGameplay.mechanics.showFirstAnchor;
@@ -123,6 +128,26 @@ export const DailySequenceGame: React.FC<DailySequenceGameProps> = ({
   const incorrectChecksRef = useRef(0);
   const hintsRef = useRef(0);
   const startRef = useRef(Date.now());
+
+  useEffect(() => {
+    if (typeof hintSignal === 'number' && hintSignal > lastHintSignalRef.current) {
+      lastHintSignalRef.current = hintSignal;
+      hintsRef.current += 1;
+      onRequestHint?.();
+      if (!hideClockTimes) {
+        setShowTimelineGuide(true);
+      }
+      const nextStep = items
+        .slice()
+        .sort((a, b) => a.order - b.order)
+        .find((step, idx) => items[idx]?.id !== step.id) || items[0];
+      setFeedbackMessage(
+        nextStep
+          ? `Gentle Hint: Think about when "${nextStep.title}" happens in your day.`
+          : t('games.seq_hint') || 'Think about what you usually do first when the morning begins.'
+      );
+    }
+  }, [hintSignal]);
 
   const initialize = () => {
     const count = getItemCount(difficulty);

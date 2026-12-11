@@ -10,6 +10,8 @@ interface VisualSearchGameProps {
   difficulty: GameDifficulty;
   adaptiveParams?: GameAdaptiveParameters;
   onComplete: (metrics?: GameRunMetrics) => void;
+  onRequestHint?: () => void;
+  hintSignal?: number;
 }
 
 const SEARCH_ITEM_NAMES: Record<string, Record<string, string>> = {
@@ -48,7 +50,9 @@ const SIMILAR_SEARCH_POOL = [
 export const VisualSearchGame: React.FC<VisualSearchGameProps> = ({
   difficulty,
   adaptiveParams,
-  onComplete
+  onComplete,
+  onRequestHint,
+  hintSignal,
 }) => {
   const { t, language } = useLanguage();
   const preferences = useOptionalAccessibility()?.preferences;
@@ -77,6 +81,21 @@ export const VisualSearchGame: React.FC<VisualSearchGameProps> = ({
   const mistakesRef = useRef(0);
   const hintsRef = useRef(0);
   const startRef = useRef(Date.now());
+  const lastHintSignalRef = useRef(0);
+
+  useEffect(() => {
+    if (typeof hintSignal === 'number' && hintSignal > lastHintSignalRef.current) {
+      lastHintSignalRef.current = hintSignal;
+      const idx = gridItems.findIndex((i) => i.isTarget);
+      const cols = gridItems.length <= 9 ? 3 : 4;
+      if (idx >= 0) {
+        const row = Math.floor(idx / cols) + 1;
+        hintsRef.current += 1;
+        onRequestHint?.();
+        setRowHintIndex(row);
+      }
+    }
+  }, [hintSignal]);
 
   const setupRoundGrid = (resetCounters = false) => {
     const size = getGridSize(difficulty);

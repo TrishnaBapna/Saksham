@@ -10,6 +10,7 @@ interface WarmObjectRecallGameProps {
   adaptiveParams?: GameAdaptiveParameters;
   onComplete: (metrics?: GameRunMetrics) => void;
   onRequestHint?: () => void;
+  hintSignal?: number;
 }
 
 interface TrayItem {
@@ -36,8 +37,10 @@ export const WarmObjectRecallGame: React.FC<WarmObjectRecallGameProps> = ({
   adaptiveParams,
   onComplete,
   onRequestHint,
+  hintSignal,
 }) => {
   const preferences = useOptionalAccessibility()?.preferences;
+  const lastHintSignalRef = useRef(0);
   const resolved = resolveAdaptiveGameplay(difficulty, adaptiveParams, preferences);
 
   const [phase, setPhase] = useState<'observe' | 'recall'>('observe');
@@ -159,6 +162,13 @@ export const WarmObjectRecallGame: React.FC<WarmObjectRecallGameProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (typeof hintSignal === 'number' && hintSignal > lastHintSignalRef.current) {
+      lastHintSignalRef.current = hintSignal;
+      handleHintClick();
+    }
+  }, [hintSignal]);
+
   return (
     <div className="bg-white rounded-3xl p-6 border border-purple-200 shadow-soft-purple space-y-5">
       <div className="border-b border-purple-100 pb-3 flex items-center justify-between gap-2 flex-wrap text-xs font-semibold text-purple-900">
@@ -255,20 +265,22 @@ export const WarmObjectRecallGame: React.FC<WarmObjectRecallGameProps> = ({
           </div>
 
           <div className="flex justify-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={handleHintClick}
-              disabled={solved}
-              className="px-4 py-2 min-h-[44px] rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span>Gentle Clue</span>
-            </button>
+            {hintSignal === undefined && (
+              <button
+                type="button"
+                onClick={handleHintClick}
+                disabled={solved}
+                className="px-4 py-2 min-h-[44px] rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <span>Gentle Clue</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPhase('observe')}
               disabled={solved}
-              className="px-4 py-2 min-h-[44px] rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold cursor-pointer"
+              className="px-4 py-2 min-h-[48px] rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold cursor-pointer"
             >
               Peek Tray Again
             </button>

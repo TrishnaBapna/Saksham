@@ -22,7 +22,6 @@ const getShortInstruction = (text: string): string => {
 
 export const AshaGameCompanion: React.FC<AshaGameCompanionProps> = ({
   instructions,
-  hint,
   onTakeBreak,
   onNeedHelp,
   onFeedback,
@@ -32,10 +31,12 @@ export const AshaGameCompanion: React.FC<AshaGameCompanionProps> = ({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [activeMessage, setActiveMessage] = useState<string>(shortInstruction);
   const [showHint, setShowHint] = useState(false);
+  const [audioUnavailable, setAudioUnavailable] = useState(false);
 
   useEffect(() => {
     setActiveMessage(getShortInstruction(instructions));
     setShowHint(false);
+    setAudioUnavailable(false);
   }, [instructions]);
 
   useEffect(() => {
@@ -51,28 +52,29 @@ export const AshaGameCompanion: React.FC<AshaGameCompanionProps> = ({
       return;
     }
 
+    const hasSpeechApi = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    setAudioUnavailable(!hasSpeechApi);
+
     SpeechService.speak(
       textToSpeak,
-      () => setIsSpeaking(true),
+      () => {
+        setAudioUnavailable(false);
+        setIsSpeaking(true);
+      },
       () => setIsSpeaking(false),
       SpeechService.getBCP47(language)
     );
   };
 
   const handleOfferHint = () => {
-    const hintText = hint || t('games.default_hint');
-    const encouragement = t('games.praise_0') || 'You are doing great.';
-    const combined = `${hintText} ${encouragement}`;
-    setActiveMessage(combined);
+    setActiveMessage('Here is a gentle hint to help you.');
     setShowHint(true);
-    handleReadAloud(combined);
     onNeedHelp?.();
   };
 
   const handleBreak = () => {
     const breakMsg = t('games.break_message');
     setActiveMessage(breakMsg);
-    handleReadAloud(breakMsg);
     onFeedback?.('I want a break');
     if (onTakeBreak) onTakeBreak();
   };
@@ -82,7 +84,7 @@ export const AshaGameCompanion: React.FC<AshaGameCompanionProps> = ({
       data-testid="asha-game-companion"
       className="bg-gradient-to-r from-lavender-100 via-purple-50 to-pink-50 p-4 rounded-3xl border border-purple-200 shadow-soft-purple space-y-3"
     >
-      {/* Top Banner: Asha 2D + One Short Instruction + Optional Audio */}
+      {/* Top Banner: Asha 2D + One Short Instruction + Repeat Audio */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center space-x-3">
           <div className="flex-shrink-0">
@@ -93,24 +95,36 @@ export const AshaGameCompanion: React.FC<AshaGameCompanionProps> = ({
               expression={isSpeaking ? 'explaining' : showHint ? 'thinking' : 'guiding'}
             />
           </div>
-          <p className="text-sm text-purple-950 leading-snug font-semibold">
-            {activeMessage}
-          </p>
+          <div className="space-y-1">
+            <p className="text-sm text-purple-950 leading-snug font-semibold">
+              {activeMessage}
+            </p>
+            {audioUnavailable && (
+              <p
+                data-testid="asha-audio-fallback"
+                className="text-xs text-purple-800 font-medium"
+              >
+                Audio is not available on this device — you can follow the prompt above.
+              </p>
+            )}
+          </div>
         </div>
 
-        {/* Read Aloud Button */}
+        {/* Repeat Spoken Instruction Button */}
         <button
           type="button"
-          onClick={() => handleReadAloud(activeMessage)}
-          className={`p-3 min-h-[48px] min-w-[48px] rounded-2xl flex items-center justify-center transition flex-shrink-0 cursor-pointer ${
+          data-testid="asha-repeat-btn"
+          onClick={() => handleReadAloud(shortInstruction)}
+          className={`px-3.5 py-2.5 min-h-[48px] min-w-[48px] rounded-2xl flex items-center justify-center gap-1.5 text-xs font-bold transition flex-shrink-0 cursor-pointer ${
             isSpeaking
               ? 'bg-purple-600 text-white animate-pulse'
-              : 'bg-white text-purple-700 hover:bg-purple-100 border border-purple-200 shadow-2xs'
+              : 'bg-white text-purple-800 hover:bg-purple-100 border border-purple-200 shadow-2xs'
           }`}
-          title={isSpeaking ? t('games.stop_voice_aria') : t('games.listen_instructions_aria')}
-          aria-label={isSpeaking ? t('games.stop_voice_aria') : t('games.listen_instructions_aria')}
+          title={isSpeaking ? t('games.stop_voice_aria') : 'Repeat instructions'}
+          aria-label={isSpeaking ? t('games.stop_voice_aria') : 'Repeat instructions'}
         >
-          {isSpeaking ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+          {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          <span>{isSpeaking ? 'Stop' : 'Repeat'}</span>
         </button>
       </div>
 
@@ -118,6 +132,7 @@ export const AshaGameCompanion: React.FC<AshaGameCompanionProps> = ({
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-purple-200/60">
         <button
           type="button"
+          data-testid="asha-need-hint-btn"
           onClick={handleOfferHint}
           className={`inline-flex items-center space-x-1.5 px-4 py-2.5 min-h-[48px] rounded-2xl text-xs font-bold transition shadow-2xs cursor-pointer ${
             showHint

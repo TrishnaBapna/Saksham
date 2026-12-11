@@ -19,6 +19,7 @@ import {
   subscribeToDataChanges,
 } from '../../features/auth/services/identityService.js';
 import { SpeechService } from '../../services/speechService.js';
+import { getDeviceLocalCalendarDate } from '../../utils/dateUtils.js';
 import { GameCard } from '../../features/games/components/GameCard.js';
 import { GameHeader } from '../../features/games/components/GameHeader.js';
 import { AshaGameCompanion } from '../../features/games/components/AshaGameCompanion.js';
@@ -73,6 +74,7 @@ import {
   ChevronDown,
   ChevronUp,
   HelpCircle,
+  Sparkles,
 } from 'lucide-react';
 
 export const MindGames: React.FC = () => {
@@ -99,6 +101,7 @@ export const MindGames: React.FC = () => {
   const [pendingSessionFeedback, setPendingSessionFeedback] = useState<GamePatientFeedback | undefined>(undefined);
   const [adaptiveAcknowledgment, setAdaptiveAcknowledgment] = useState<string | null>(null);
   const [activeHintsUsed, setActiveHintsUsed] = useState(0);
+  const [hintSignal, setHintSignal] = useState(0);
   const [pauseCount, setPauseCount] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -162,6 +165,7 @@ export const MindGames: React.FC = () => {
         setActiveAdaptedParams(adapted);
         setPendingRunMetrics(undefined);
         setActiveHintsUsed(0);
+    setHintSignal(0);
         setPauseCount(0);
         setElapsedSeconds(0);
         setIsPaused(false);
@@ -212,6 +216,7 @@ export const MindGames: React.FC = () => {
     setPendingSessionFeedback(undefined);
     setAdaptiveAcknowledgment(null);
     setActiveHintsUsed(0);
+    setHintSignal(0);
     setPauseCount(0);
     setElapsedSeconds(0);
     setIsPaused(false);
@@ -228,6 +233,21 @@ export const MindGames: React.FC = () => {
   const secondaryGames = SECONDARY_PATIENT_GAME_IDS
     .map((id) => allGames.find((g) => g.id === id))
     .filter((g): g is GameItem => Boolean(g));
+
+  const dailyCompletedCount = GamesService.getDailyCount(history);
+
+  const handleSurpriseMe = () => {
+    if (primaryGames.length === 0) return;
+    const recentHistory = history.length > 0 ? history : GamesService.getHistory(patientUid);
+    const mostRecentGameId = recentHistory[0]?.gameId;
+    const alternatives =
+      mostRecentGameId && primaryGames.length > 1
+        ? primaryGames.filter((g) => g.id !== mostRecentGameId)
+        : primaryGames;
+    const pool = alternatives.length > 0 ? alternatives : primaryGames;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    handleStartGame(chosen);
+  };
 
   const handlePacingChange = (pacing: GamePacing) => {
     setCurrentPacing(pacing);
@@ -259,7 +279,7 @@ export const MindGames: React.FC = () => {
         category: activeGame.category,
         difficulty: currentDifficulty,
         pacing: currentPacing,
-        date: new Date().toISOString().split('T')[0],
+        date: getDeviceLocalCalendarDate(),
         durationSeconds: elapsedSeconds,
         completed: false,
         completionStatus: 'incomplete',
@@ -274,6 +294,7 @@ export const MindGames: React.FC = () => {
     setPendingRunMetrics(undefined);
     setPendingSessionFeedback(undefined);
     setActiveHintsUsed(0);
+    setHintSignal(0);
     setPauseCount(0);
     setIsPaused(false);
     setActiveSessionId(null);
@@ -295,6 +316,7 @@ export const MindGames: React.FC = () => {
     setPendingRunMetrics(undefined);
     setPendingSessionFeedback(undefined);
     setActiveHintsUsed(0);
+    setHintSignal(0);
     setPauseCount(0);
     setElapsedSeconds(0);
     setIsPaused(false);
@@ -336,7 +358,7 @@ export const MindGames: React.FC = () => {
       difficulty: currentDifficulty,
       pacing: currentPacing,
       earnedXp,
-      date: new Date().toISOString().split('T')[0],
+      date: getDeviceLocalCalendarDate(),
       durationSeconds: elapsedSeconds,
       completed: true,
       completionStatus: 'completed',
@@ -369,6 +391,7 @@ export const MindGames: React.FC = () => {
     setPendingRunMetrics(undefined);
     setPendingSessionFeedback(undefined);
     setActiveHintsUsed(0);
+    setHintSignal(0);
     setPauseCount(0);
 
     const updatedGameProfile = AdaptiveDifficultyService.getGameProfile(patientUid, activeGame.id);
@@ -435,8 +458,7 @@ export const MindGames: React.FC = () => {
               setIsPaused(true);
             }}
             onNeedHelp={() => {
-              setActiveHintsUsed((h) => h + 1);
-              setShowHelpModal(true);
+              setHintSignal((s) => s + 1);
             }}
             onFeedback={handleInRunnerFeedback}
           />
@@ -481,6 +503,7 @@ export const MindGames: React.FC = () => {
                   adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                   onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                  hintSignal={hintSignal}
                 />
               )}
 
@@ -489,6 +512,8 @@ export const MindGames: React.FC = () => {
                   difficulty={currentDifficulty}
                   adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                  hintSignal={hintSignal}
                 />
               )}
 
@@ -497,6 +522,8 @@ export const MindGames: React.FC = () => {
                   difficulty={currentDifficulty}
                   adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
+                  onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                  hintSignal={hintSignal}
                 />
               )}
 
@@ -531,6 +558,7 @@ export const MindGames: React.FC = () => {
                   patientId={patientUid}
                   onComplete={handleGameComplete}
                   onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                  hintSignal={hintSignal}
                 />
               )}
 
@@ -544,6 +572,7 @@ export const MindGames: React.FC = () => {
                   variant={activeGame.id === 'game-melody-sequence' ? 'melody_bells' : 'color_pads'}
                   onComplete={handleGameComplete}
                   onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                  hintSignal={hintSignal}
                 />
               )}
 
@@ -554,6 +583,7 @@ export const MindGames: React.FC = () => {
                   adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                   onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                  hintSignal={hintSignal}
                 />
               )}
 
@@ -590,6 +620,7 @@ export const MindGames: React.FC = () => {
                   adaptiveParams={activeAdaptedParams}
                   onComplete={handleGameComplete}
                   onRequestHint={() => setActiveHintsUsed((h) => h + 1)}
+                  hintSignal={hintSignal}
                 />
               )}
 
@@ -751,28 +782,48 @@ export const MindGames: React.FC = () => {
         /* Curated Calm Patient Lobby */
         <div className="space-y-6 animate-fadeIn">
           {/* Dignified Welcoming Header */}
-          <div className="flex items-center space-x-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center space-x-3.5">
+              <button
+                type="button"
+                onClick={() => navigate('/patient')}
+                className="p-3 rounded-2xl bg-white border border-purple-200 text-purple-700 hover:bg-purple-50 transition shadow-xs cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-purple-400"
+                aria-label="Back to Patient Home"
+              >
+                <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+              </button>
+              <div>
+                <h1
+                  className="text-2xl sm:text-3xl font-black text-saksham-darkText tracking-tight leading-none"
+                  aria-label="Mind Games"
+                >
+                  {t('games.lets_play') || "Let's play"}
+                </h1>
+                <p className="text-xs sm:text-sm text-purple-900 font-medium mt-1">
+                  {t('games.lets_play_subtitle') || 'Take your time. Choose something you enjoy.'}
+                </p>
+                <span className="sr-only">{t('games.subtitle')}</span>
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={() => navigate('/patient')}
-              className="p-3 rounded-2xl bg-white border border-purple-200 text-purple-700 hover:bg-purple-50 transition shadow-xs cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-purple-400"
-              aria-label="Back to Patient Home"
+              data-testid="surprise-me-btn"
+              onClick={handleSurpriseMe}
+              disabled={primaryGames.length === 0}
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold shadow-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400 disabled:opacity-50"
             >
-              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <span>Surprise Me</span>
             </button>
-            <div>
-              <h1
-                className="text-2xl sm:text-3xl font-black text-saksham-darkText tracking-tight leading-none"
-                aria-label="Mind Games"
-              >
-                {t('games.lets_play') || "Let's play"}
-              </h1>
-              <p className="text-xs sm:text-sm text-purple-900 font-medium mt-1">
-                {t('games.lets_play_subtitle') || 'Take your time. Choose something you enjoy.'}
-              </p>
-              <span className="sr-only">{t('games.subtitle')}</span>
-            </div>
           </div>
+
+          <p
+            data-testid="daily-progress-summary"
+            className="text-sm font-semibold text-purple-900 bg-lavender-50 border border-purple-200 rounded-2xl px-4 py-2.5 inline-block"
+          >
+            Today&apos;s Activities: {dailyCompletedCount} completed
+          </p>
 
           {/* Screen-reader accessible pacing announcements preserved */}
           <div className="sr-only">

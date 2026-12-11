@@ -307,14 +307,13 @@ export function getLiveTemporalContext(
     minute
   ).padStart(2, '0')}`;
 
-  const currentTime = new Intl.DateTimeFormat(locale, {
+  const currentTime = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
     hour: 'numeric',
     minute: '2-digit',
-    hour12: true,
   }).format(now);
 
-  const currentDate = new Intl.DateTimeFormat(locale, {
+  const currentDate = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
     weekday: 'long',
     year: 'numeric',

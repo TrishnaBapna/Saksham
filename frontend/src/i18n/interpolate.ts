@@ -105,7 +105,7 @@ export function formatDate(
     date = langOrDate instanceof Date ? langOrDate : typeof langOrDate === 'number' ? new Date(langOrDate) : new Date();
   }
 
-  const meta = getLanguageMetadata(lang);
+  void lang;
   const defaultOptions: Intl.DateTimeFormatOptions = options || {
     weekday: 'long',
     month: 'long',
@@ -114,9 +114,9 @@ export function formatDate(
   };
 
   try {
-    return new Intl.DateTimeFormat(meta.bcp47, defaultOptions).format(date);
+    return new Intl.DateTimeFormat(undefined, defaultOptions).format(date);
   } catch {
-    return date.toLocaleDateString ? date.toLocaleDateString('en-US', defaultOptions) : String(date);
+    return date.toLocaleDateString ? date.toLocaleDateString(undefined, defaultOptions) : String(date);
   }
 }
 
@@ -138,14 +138,14 @@ export function formatTime(
     date = langOrDate instanceof Date ? langOrDate : typeof langOrDate === 'number' ? new Date(langOrDate) : new Date();
   }
 
-  const meta = getLanguageMetadata(lang);
+  void lang;
   try {
-    return new Intl.DateTimeFormat(meta.bcp47, {
+    return new Intl.DateTimeFormat(undefined, {
       hour: '2-digit',
       minute: '2-digit',
     }).format(date);
   } catch {
-    return date.toLocaleTimeString ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    return date.toLocaleTimeString ? date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
   }
 }
 

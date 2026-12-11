@@ -16,6 +16,7 @@ interface LovedOnesMemoryGameProps {
   patientId: string;
   onComplete: (metrics?: GameRunMetrics) => void;
   onRequestHint?: () => void;
+  hintSignal?: number;
 }
 
 export const LovedOnesMemoryGame: React.FC<LovedOnesMemoryGameProps> = ({
@@ -23,8 +24,10 @@ export const LovedOnesMemoryGame: React.FC<LovedOnesMemoryGameProps> = ({
   adaptiveParams,
   patientId,
   onComplete,
-  onRequestHint
+  onRequestHint,
+  hintSignal,
 }) => {
+  const lastHintSignalRef = useRef(0);
   const { t, language } = useLanguage();
   const preferences = useOptionalAccessibility()?.preferences;
   const resolvedGameplay = resolveAdaptiveGameplay(difficulty, adaptiveParams, preferences);
@@ -43,6 +46,17 @@ export const LovedOnesMemoryGame: React.FC<LovedOnesMemoryGameProps> = ({
   const mistakesRef = useRef(0);
   const hintsRef = useRef(0);
   const startRef = useRef(Date.now());
+
+  useEffect(() => {
+    if (typeof hintSignal === 'number' && hintSignal > lastHintSignalRef.current) {
+      lastHintSignalRef.current = hintSignal;
+      if (!showHint) {
+        setShowHint(true);
+      }
+      hintsRef.current += 1;
+      onRequestHint?.();
+    }
+  }, [hintSignal]);
 
   const getMaxChoices = (diff: GameDifficulty) => {
     if (adaptiveParams?.choiceCount) {
@@ -255,7 +269,7 @@ export const LovedOnesMemoryGame: React.FC<LovedOnesMemoryGameProps> = ({
             <span>{t('loved_ones.quiz_listen_clue') || 'Listen to Cue'}</span>
           </button>
 
-          {!showHint && (
+          {hintSignal === undefined && !showHint && (
             <button
               type="button"
               onClick={() => {

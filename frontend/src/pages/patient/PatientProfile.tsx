@@ -156,7 +156,7 @@ export const PatientProfile: React.FC = () => {
 
             <div className="pt-1.5 border-t border-purple-200/60 flex items-center justify-between text-[11px] text-gray-500">
               <span>Dr. {diagnosis.confirmedByDoctorName} (Reg #{diagnosis.doctorRegistrationNumber})</span>
-              <span>{new Date(diagnosis.confirmedAt).toLocaleDateString(SpeechService.getBCP47(languageMeta.code))}</span>
+              <span>{new Intl.DateTimeFormat(undefined).format(new Date(diagnosis.confirmedAt))}</span>
             </div>
           </div>
         ) : (
